@@ -14,6 +14,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
 import { markNotificationRead } from '../lib/firestoreService';
 import { formatINR, formatTimestamp } from '../lib/utils';
@@ -23,43 +24,50 @@ const SIDEBAR_ITEMS: {
   id: UserNavView;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  accent: string;
+  activeGradient: string;
+  idleIconColor: string;
 }[] = [
   {
     id: 'dashboard',
     label: 'Dashboard',
     icon: LayoutDashboard,
-    accent: 'from-blue-600 to-indigo-600',
+    activeGradient: 'bg-gradient-to-r from-blue-600 to-indigo-600 shadow-md shadow-blue-500/25',
+    idleIconColor: 'text-blue-500',
   },
   {
     id: 'payment',
     label: 'Payment',
     icon: CreditCard,
-    accent: 'from-pink-600 to-rose-600',
+    activeGradient: 'bg-gradient-to-r from-pink-600 to-rose-600 shadow-md shadow-rose-500/25',
+    idleIconColor: 'text-rose-500',
   },
   {
     id: 'affiliate',
     label: 'Affiliate',
     icon: Share2,
-    accent: 'from-blue-600 to-pink-600',
+    activeGradient: 'bg-gradient-to-r from-violet-600 to-fuchsia-600 shadow-md shadow-fuchsia-500/25',
+    idleIconColor: 'text-fuchsia-500',
   },
   {
     id: 'referrals',
     label: 'My Referrals',
     icon: Users,
-    accent: 'from-fuchsia-600 to-pink-600',
+    activeGradient: 'bg-gradient-to-r from-indigo-600 to-sky-500 shadow-md shadow-sky-500/25',
+    idleIconColor: 'text-indigo-500',
   },
   {
     id: 'training',
     label: 'Training Video',
     icon: PlayCircle,
-    accent: 'from-rose-600 to-red-600',
+    activeGradient: 'bg-gradient-to-r from-rose-500 to-orange-500 shadow-md shadow-orange-500/25',
+    idleIconColor: 'text-orange-500',
   },
   {
     id: 'wallet',
     label: 'Wallet & Withdraw',
     icon: Wallet,
-    accent: 'from-blue-600 to-cyan-600',
+    activeGradient: 'bg-gradient-to-r from-emerald-600 to-teal-500 shadow-md shadow-emerald-500/25',
+    idleIconColor: 'text-emerald-500',
   },
 ];
 
@@ -98,13 +106,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#f3f6ff] flex flex-col">
-      {/* Top Vibrant Chatak Header: Brand | Payment Button | Top Wallet (Withdraw) | Profile */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-blue-100 h-16 px-4 sm:px-6 flex items-center justify-between gap-3 shadow-xs">
-        {/* Left: Menu + Brand */}
+    <div className="min-h-screen bg-vibrant-canvas flex flex-col">
+      {/* Vibrant Frosted Glass Top Header */}
+      <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-xl border-b border-indigo-100/90 h-16 px-4 sm:px-6 flex items-center justify-between gap-3 shadow-xs">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-blue-500 via-fuchsia-500 to-rose-500 opacity-75"
+        />
+
+        {/* Left: Menu Toggle + Vibrant Gradient Wordmark (No FE Logo) */}
         <div className="flex items-center gap-3 shrink-0">
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.94 }}
             onClick={() => {
               if (window.innerWidth < 1024) {
                 setMobileMenuOpen((v) => !v);
@@ -113,189 +128,211 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }
             }}
             aria-label="Toggle navigation menu"
-            className="w-10 h-10 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 flex items-center justify-center text-blue-700 transition-colors"
+            className="w-9 h-9 rounded-xl border border-indigo-200/80 bg-white/90 hover:bg-indigo-50 flex items-center justify-center text-indigo-700 transition-colors shadow-2xs"
           >
-            <Menu className="w-5 h-5" />
-          </button>
+            <Menu className="w-4 h-4" />
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
             onClick={() => handleSelectNav('dashboard')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+            className="text-left whitespace-nowrap shrink-0"
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 via-pink-600 to-rose-600 flex items-center justify-center text-white font-extrabold text-xs shadow-sm">
-              FE
-            </div>
-            <span className="text-base font-extrabold tracking-tight bg-gradient-to-r from-blue-700 via-pink-600 to-rose-600 bg-clip-text text-transparent hidden sm:inline">
+            <span className="text-base sm:text-lg font-extrabold tracking-tight bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 bg-clip-text text-transparent">
               Facebook Earner
             </span>
-          </button>
+          </motion.button>
         </div>
 
-        {/* Right: Payment Button + Prominent Top Wallet (Withdraw) + Bell + Admin + Profile */}
+        {/* Right: Payment | Wallet | Notifications | Admin | Profile */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          {/* Direct Payment Page Button */}
-          <button
+          <motion.button
             type="button"
+            whileHover={{ y: -1, scale: 1.02 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => handleSelectNav('payment')}
-            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-700 hover:to-rose-700 rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-orange-500 hover:brightness-110 rounded-xl shadow-md shadow-rose-500/25 transition-all whitespace-nowrap shrink-0"
           >
             <CreditCard className="w-4 h-4 shrink-0" />
             <span>Payment</span>
-          </button>
+          </motion.button>
 
-          {/* Top Wallet Balance & Direct Withdraw */}
-          <button
+          <motion.button
             type="button"
+            whileHover={{ y: -1, scale: 1.02 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => handleSelectNav('wallet')}
-            className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:brightness-110 rounded-xl shadow-md shadow-indigo-500/25 transition-all whitespace-nowrap shrink-0"
             title="Open Wallet & Withdraw"
           >
-            <Wallet className="w-4 h-4 shrink-0" />
-            <span className="text-xs font-semibold hidden md:inline">Wallet</span>
-            <span className="text-xs sm:text-sm font-extrabold font-mono tabular-nums">
+            <Wallet className="w-4 h-4 text-cyan-200 shrink-0" />
+            <span className="text-xs font-medium text-blue-100 hidden md:inline">Wallet</span>
+            <span className="text-xs sm:text-sm font-bold font-mono tabular-nums">
               {formatINR(wallet.availableBalance)}
             </span>
-          </button>
+          </motion.button>
 
           {/* Notification Bell */}
           <div className="relative">
-            <button
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.94 }}
               onClick={() => setNotifOpen((v) => !v)}
               aria-label="Notifications"
-              className="relative w-10 h-10 rounded-xl border border-pink-200 bg-pink-50/70 hover:bg-pink-100 flex items-center justify-center text-pink-700 transition-colors"
+              className="relative w-9 h-9 rounded-xl border border-indigo-200/80 bg-white/90 hover:bg-indigo-50 flex items-center justify-center text-indigo-700 transition-colors shadow-2xs"
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 ? (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-pink-600 to-rose-600 text-white text-[10px] font-bold font-mono flex items-center justify-center shadow-sm">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               ) : null}
-            </button>
+            </motion.button>
 
-            {notifOpen ? (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-blue-200 rounded-2xl shadow-xl z-40 overflow-hidden">
-                <div className="px-4 py-3 border-b border-blue-100 bg-gradient-to-r from-blue-50 to-pink-50 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">
-                    Notifications ({myNotifications.length})
-                  </span>
-                  <div className="flex items-center gap-3">
-                    {unreadCount > 0 ? (
+            <AnimatePresence>
+              {notifOpen ? (
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute right-0 mt-2 w-80 sm:w-96 bg-white/95 backdrop-blur-xl border border-indigo-100 rounded-2xl shadow-2xl shadow-indigo-500/15 z-40 overflow-hidden"
+                >
+                  <div className="h-1 bg-gradient-to-r from-blue-500 via-fuchsia-500 to-rose-500" />
+                  <div className="px-4 py-3 border-b border-indigo-100/80 bg-gradient-to-r from-blue-50/70 via-fuchsia-50/50 to-rose-50/60 flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900">
+                      Notifications ({myNotifications.length})
+                    </span>
+                    <div className="flex items-center gap-3">
+                      {unreadCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={handleMarkAllRead}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          Mark read
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        onClick={handleMarkAllRead}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
+                        onClick={() => setNotifOpen(false)}
+                        className="text-slate-500 hover:text-slate-800"
                       >
-                        <CheckCheck className="w-3.5 h-3.5" />
-                        Mark read
+                        <X className="w-4 h-4" />
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => setNotifOpen(false)}
-                      className="text-slate-500 hover:text-slate-800"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                  {myNotifications.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-slate-500">
-                      No notifications yet.
                     </div>
-                  ) : (
-                    myNotifications.slice(0, 15).map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => {
-                          if (!n.read) markNotificationRead(n.id);
-                        }}
-                        className={`w-full text-left px-4 py-3 hover:bg-blue-50/40 transition-colors ${
-                          n.read ? 'bg-white' : 'bg-pink-50/50'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-900">{n.title}</span>
-                          {!n.read ? (
-                            <span className="text-[10px] font-bold text-pink-600">New</span>
-                          ) : null}
-                        </div>
-                        <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{n.message}</p>
-                        <div className="text-[10px] text-slate-400 mt-1">
-                          {formatTimestamp(n.createdAt)}
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            ) : null}
+                  </div>
+                  <div className="max-h-80 overflow-y-auto divide-y divide-indigo-50">
+                    {myNotifications.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        No notifications yet.
+                      </div>
+                    ) : (
+                      myNotifications.slice(0, 15).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            if (!n.read) markNotificationRead(n.id);
+                          }}
+                          className={`w-full text-left px-4 py-3 hover:bg-indigo-50/50 transition-colors ${
+                            n.read ? 'bg-white' : 'bg-gradient-to-r from-blue-50/60 to-fuchsia-50/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-900">{n.title}</span>
+                            {!n.read ? (
+                              <span className="text-[10px] font-bold text-fuchsia-700 bg-fuchsia-100 px-1.5 py-0.5 rounded-md">
+                                New
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{n.message}</p>
+                          <div className="text-[10px] text-slate-400 mt-1">
+                            {formatTimestamp(n.createdAt)}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </div>
 
           {/* Admin Panel Switch (Strict Admin Only) */}
           {isAdmin ? (
-            <button
+            <motion.button
               type="button"
+              whileHover={{ y: -1, scale: 1.02 }}
+              whileTap={{ scale: 0.96 }}
               onClick={() => setPortalMode('admin')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-700 to-pink-600 hover:from-violet-800 hover:to-pink-700 rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 rounded-xl shadow-md shadow-violet-500/25 transition-all whitespace-nowrap shrink-0"
             >
               <Shield className="w-3.5 h-3.5" />
               Admin
-            </button>
+            </motion.button>
           ) : null}
 
-          {/* User Profile Photo Icon */}
-          <button
+          {/* User Profile Avatar */}
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.07 }}
+            whileTap={{ scale: 0.95 }}
             onClick={() => handleSelectNav('profile')}
             title="Profile & Photo"
-            className="w-10 h-10 rounded-xl border-2 border-blue-500 hover:border-pink-500 overflow-hidden bg-blue-50 flex items-center justify-center shrink-0 transition-colors"
+            className="w-9 h-9 rounded-xl p-[2px] bg-gradient-to-br from-blue-500 via-fuchsia-500 to-rose-500 shadow-sm shrink-0"
           >
-            {userProfile?.photoUrl ? (
-              <img
-                src={userProfile.photoUrl}
-                alt={userProfile.fullName}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <User className="w-4 h-4 text-blue-700" />
-            )}
-          </button>
+            <div className="w-full h-full rounded-[10px] overflow-hidden bg-white flex items-center justify-center">
+              {userProfile?.photoUrl ? (
+                <img
+                  src={userProfile.photoUrl}
+                  alt={userProfile.fullName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <User className="w-4 h-4 text-indigo-600" />
+              )}
+            </div>
+          </motion.button>
         </div>
       </header>
 
       {/* Main Workspace */}
       <div className="flex-1 flex min-h-0 relative">
-        {/* Clean Simplified Left Sidebar */}
+        {/* Vibrant Left Sidebar */}
         <aside
-          className={`hidden lg:flex flex-col bg-white border-r border-blue-100 transition-all duration-150 shrink-0 ${
+          className={`hidden lg:flex flex-col bg-white/85 backdrop-blur-xl border-r border-indigo-100/90 transition-all duration-200 shrink-0 ${
             sidebarOpen ? 'w-64' : 'w-0 overflow-hidden border-r-0'
           }`}
         >
           {/* User Identity Strip */}
-          <div className="p-4 border-b border-blue-100 bg-gradient-to-r from-blue-50/80 via-pink-50/50 to-rose-50/60">
+          <div className="p-4 border-b border-indigo-100/80 bg-gradient-to-br from-blue-50/70 via-fuchsia-50/40 to-rose-50/50">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl overflow-hidden border-2 border-blue-400 bg-white flex items-center justify-center shrink-0">
-                {userProfile?.photoUrl ? (
-                  <img
-                    src={userProfile.photoUrl}
-                    alt={userProfile.fullName}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <User className="w-5 h-5 text-blue-600" />
-                )}
+              <div className="w-10 h-10 rounded-xl p-[2px] bg-gradient-to-br from-blue-500 via-fuchsia-500 to-rose-500 shrink-0 shadow-xs">
+                <div className="w-full h-full rounded-[10px] overflow-hidden bg-white flex items-center justify-center">
+                  {userProfile?.photoUrl ? (
+                    <img
+                      src={userProfile.photoUrl}
+                      alt={userProfile.fullName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <User className="w-5 h-5 text-indigo-500" />
+                  )}
+                </div>
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-bold text-slate-900 truncate">
                   {userProfile?.fullName}
                 </div>
-                <div className="text-[11px] font-mono text-blue-700 font-semibold truncate">
+                <div className="text-[11px] font-mono text-indigo-600 font-semibold truncate">
                   {userProfile?.userCode}
                 </div>
               </div>
@@ -307,111 +344,139 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               const Icon = item.icon;
               const active = isActiveView(item.id);
               return (
-                <button
+                <motion.button
                   key={item.id}
                   type="button"
+                  whileHover={{ x: 4 }}
+                  whileTap={{ scale: 0.98 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 28 }}
                   onClick={() => handleSelectNav(item.id)}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition-all whitespace-nowrap ${
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition-colors whitespace-nowrap ${
                     active
-                      ? `bg-gradient-to-r ${item.accent} text-white font-bold shadow-sm`
-                      : 'text-slate-700 hover:bg-blue-50 hover:text-blue-800 font-semibold'
+                      ? `${item.activeGradient} text-white font-semibold`
+                      : 'text-slate-700 hover:bg-indigo-50/80 hover:text-indigo-900 font-medium'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-blue-600'}`} />
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-white' : item.idleIconColor}`}
+                  />
                   <span className="truncate">{item.label}</span>
-                </button>
+                </motion.button>
               );
             })}
 
-            <div className="pt-3 mt-3 border-t border-slate-100">
-              <button
+            <div className="pt-3 mt-3 border-t border-indigo-100/80">
+              <motion.button
                 type="button"
+                whileHover={{ x: 4 }}
+                whileTap={{ scale: 0.98 }}
                 onClick={handleLogout}
-                className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-bold text-rose-700 bg-rose-50/70 hover:bg-rose-100 rounded-xl transition-colors whitespace-nowrap"
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors whitespace-nowrap"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
                 <span>Logout</span>
-              </button>
+              </motion.button>
             </div>
           </nav>
         </aside>
 
-        {/* Mobile Drawer */}
-        {mobileMenuOpen ? (
-          <div className="lg:hidden fixed inset-0 z-40 flex">
-            <div
-              className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
-              onClick={() => setMobileMenuOpen(false)}
-            />
-            <div className="relative w-72 max-w-[82vw] bg-white h-full shadow-2xl flex flex-col z-50">
-              <div className="p-4 border-b border-blue-100 bg-gradient-to-r from-blue-600 via-pink-600 to-rose-600 text-white flex items-center justify-between">
-                <div>
-                  <div className="text-sm font-bold">{userProfile?.fullName}</div>
-                  <div className="text-xs font-mono opacity-90">{userProfile?.userCode}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-1.5 text-white/90 hover:text-white"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {isAdmin ? (
-                <div className="p-3 border-b border-slate-100">
+        {/* Animated Mobile Drawer */}
+        <AnimatePresence>
+          {mobileMenuOpen ? (
+            <div className="lg:hidden fixed inset-0 z-40 flex">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="fixed inset-0 bg-indigo-950/45 backdrop-blur-[3px]"
+                onClick={() => setMobileMenuOpen(false)}
+              />
+              <motion.div
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                className="relative w-72 max-w-[82vw] bg-white h-full shadow-2xl flex flex-col z-50"
+              >
+                <div className="p-4 bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 animate-gradient-flow text-white flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-bold">{userProfile?.fullName}</div>
+                    <div className="text-xs font-mono text-white/85">{userProfile?.userCode}</div>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      setPortalMode('admin');
-                    }}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-violet-700 to-pink-600 rounded-xl"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="p-1.5 text-white/85 hover:text-white rounded-lg hover:bg-white/15 transition-colors"
                   >
-                    <Shield className="w-3.5 h-3.5" />
-                    Switch to Admin Panel
+                    <X className="w-5 h-5" />
                   </button>
                 </div>
-              ) : null}
 
-              <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
-                {SIDEBAR_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = isActiveView(item.id);
-                  return (
+                {isAdmin ? (
+                  <div className="p-3 border-b border-indigo-100/80">
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => handleSelectNav(item.id)}
-                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl ${
-                        active
-                          ? `bg-gradient-to-r ${item.accent} text-white font-bold shadow-sm`
-                          : 'text-slate-700 hover:bg-blue-50 font-semibold'
-                      }`}
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setPortalMode('admin');
+                      }}
+                      className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-violet-600 to-fuchsia-600 rounded-xl shadow-sm transition-all"
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span>{item.label}</span>
+                      <Shield className="w-3.5 h-3.5" />
+                      Switch to Admin Panel
                     </button>
-                  );
-                })}
-                <div className="pt-3 mt-3 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-xl"
-                  >
-                    <LogOut className="w-4 h-4 shrink-0" />
-                    <span>Logout</span>
-                  </button>
-                </div>
-              </nav>
-            </div>
-          </div>
-        ) : null}
+                  </div>
+                ) : null}
 
-        {/* Main Content Viewport */}
+                <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
+                  {SIDEBAR_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = isActiveView(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectNav(item.id)}
+                        className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition-all ${
+                          active
+                            ? `${item.activeGradient} text-white font-semibold`
+                            : 'text-slate-700 hover:bg-indigo-50/80 font-medium'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${active ? 'text-white' : item.idleIconColor}`}
+                        />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                  <div className="pt-3 mt-3 border-t border-indigo-100/80">
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
+                    >
+                      <LogOut className="w-4 h-4 shrink-0" />
+                      <span>Logout</span>
+                    </button>
+                  </div>
+                </nav>
+              </motion.div>
+            </div>
+          ) : null}
+        </AnimatePresence>
+
+        {/* Main Content Viewport with Smooth View Transitions */}
         <main className="flex-1 min-w-0 p-4 sm:p-7 max-w-[1320px] w-full mx-auto">
-          {children}
+          <motion.div
+            key={userView}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {children}
+          </motion.div>
         </main>
       </div>
     </div>

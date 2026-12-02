@@ -107,7 +107,13 @@ export function VioletSubTabBar<T extends string>({
 }
 
 // ==================== 1. ADMIN OVERVIEW (TODAY GMAIL SUMMARY + 50+ ACTIVE + VIOLET-PINK GRAPHS) ====================
-export function AdminOverviewTab({ data }: { data: AdminDataset }) {
+export function AdminOverviewTab({
+  data,
+  onInspectUser,
+}: {
+  data: AdminDataset;
+  onInspectUser?: (uid: string) => void;
+}) {
   const { setAdminView } = useApp();
   const [subTab, setSubTab] = useState<'overview' | 'logs'>('overview');
   const [logSearch, setLogSearch] = useState('');
@@ -294,13 +300,19 @@ export function AdminOverviewTab({ data }: { data: AdminDataset }) {
                       return (
                         <tr key={row.user.uid} className="hover:bg-violet-50/40">
                           <td className="py-3 px-4">
-                            <div className="font-bold text-violet-900 flex items-center gap-1.5">
-                              <Mail className="w-3.5 h-3.5 text-pink-600 shrink-0" />
-                              <span>{row.email}</span>
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {row.user.fullName} · <span className="font-mono">{row.user.userCode}</span>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onInspectUser?.(row.user.uid)}
+                              className="text-left group"
+                            >
+                              <div className="font-bold text-violet-900 group-hover:text-fuchsia-600 group-hover:underline flex items-center gap-1.5">
+                                <Mail className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                                <span>{row.email}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {row.user.fullName} · <span className="font-mono">{row.user.userCode}</span>
+                              </div>
+                            </button>
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-sm text-pink-600">
                             {row.todayCount}
@@ -408,7 +420,13 @@ export function AdminOverviewTab({ data }: { data: AdminDataset }) {
 }
 
 // ==================== 2. LINKS & GMAILS (BY GMAIL TODAY/TOTAL + ALL LINKS WITH GMAIL + DUPLICATES + DAILY TASKS) ====================
-export function AdminWorkTab({ data }: { data: AdminDataset }) {
+export function AdminWorkTab({
+  data,
+  onInspectUser,
+}: {
+  data: AdminDataset;
+  onInspectUser?: (uid: string) => void;
+}) {
   const { userProfile, settings, pushToast } = useApp();
   const [subTab, setSubTab] = useState<'by-gmail' | 'all-links' | 'duplicates' | 'daily'>('by-gmail');
 
@@ -772,9 +790,13 @@ export function AdminWorkTab({ data }: { data: AdminDataset }) {
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <Mail className="w-4 h-4 text-pink-600 shrink-0" />
-                          <span className="text-sm font-extrabold text-violet-950 break-all">
+                          <button
+                            type="button"
+                            onClick={() => onInspectUser?.(row.user.uid)}
+                            className="text-sm font-extrabold text-violet-950 hover:text-fuchsia-600 hover:underline break-all text-left"
+                          >
                             {row.email}
-                          </span>
+                          </button>
                           {row.isActiveToday ? (
                             <StatusText status="Active (50+ Today)" />
                           ) : (
@@ -782,6 +804,15 @@ export function AdminWorkTab({ data }: { data: AdminDataset }) {
                               Below 50 ({row.todayCount}/50 today)
                             </span>
                           )}
+                          {onInspectUser ? (
+                            <button
+                              type="button"
+                              onClick={() => onInspectUser(row.user.uid)}
+                              className="px-2 py-0.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md"
+                            >
+                              Full Profile &amp; Refs →
+                            </button>
+                          ) : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                           <span>

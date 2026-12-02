@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -180,274 +181,93 @@ export function AuthScreen() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-pink-50 to-rose-50 grid lg:grid-cols-12 items-stretch">
-      {/* Left Vibrant Brand Showcase */}
-      <div className="hidden lg:flex lg:col-span-6 bg-gradient-to-br from-blue-700 via-fuchsia-600 to-rose-600 text-white flex-col justify-between p-12">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-white text-pink-600 flex items-center justify-center font-extrabold text-sm shadow-sm">
-              FE
-            </div>
-            <span className="text-lg font-extrabold tracking-tight text-white">Facebook Earner</span>
-          </div>
+    <div className="min-h-screen bg-vibrant-canvas grid lg:grid-cols-12 items-stretch">
+      {/* Left Animated Colorful Brand Showcase */}
+      <div className="hidden lg:flex lg:col-span-6 bg-gradient-to-br from-blue-600 via-fuchsia-600 to-rose-600 animate-gradient-flow text-white flex-col justify-between p-12 relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 -right-24 w-96 h-96 rounded-full bg-amber-300/25 blur-3xl animate-float-slow"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-24 w-96 h-96 rounded-full bg-cyan-300/25 blur-3xl animate-float-delayed"
+        />
+
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          className="relative z-10"
+        >
+          <div className="text-2xl font-extrabold tracking-tight text-white">Facebook Earner</div>
 
           <div className="mt-10 max-w-lg">
-            <p className="text-xs font-bold text-white/85 mb-3">
-              50 / 100 / 150 Page Management · Affiliate · Weekly Withdrawals
+            <p className="text-xs font-bold text-amber-200 mb-3">
+              50 / 100 / 150 Page Management · Direct Affiliate · Weekly Payouts
             </p>
-            <h1 className="text-4xl font-extrabold tracking-tight text-white leading-[1.15]">
-              Simple Facebook Page Management &amp; Weekly Earnings
+            <h1 className="text-4xl font-extrabold tracking-tight text-white leading-[1.12]">
+              Vibrant Facebook Page Management &amp; Weekly Earnings
             </h1>
             <p className="text-sm text-white/90 mt-4 leading-relaxed">
-              Manage 50, 100, or 150 unique Facebook Pages, earn weekly salary and affiliate
-              commissions, watch training videos, and withdraw directly to your Bank or UPI.
+              Manage 50, 100, or 150 unique Facebook Pages, track per-link approvals in real time,
+              earn weekly salary and affiliate commissions, and withdraw directly to your Bank or UPI.
             </p>
           </div>
 
-          <div className="mt-8 rounded-2xl overflow-hidden border-2 border-white/25 bg-white/10 aspect-[4/3] max-h-[280px] w-full shadow-lg">
+          <motion.div
+            whileHover={{ scale: 1.015 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+            className="mt-8 rounded-2xl overflow-hidden border-2 border-white/30 bg-white/10 aspect-[4/3] max-h-[276px] w-full shadow-2xl"
+          >
             <img
               src={AUTH_SHOWCASE_IMAGE}
               alt="Facebook Earner creator workspace"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
 
-        <div className="grid grid-cols-3 gap-6 pt-8 border-t border-white/20">
-          <div>
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+          className="relative z-10 grid grid-cols-3 gap-4 pt-7 border-t border-white/25"
+        >
+          <div className="rounded-xl bg-white/15 backdrop-blur-xs border border-white/20 p-3.5">
             <div className="text-lg font-extrabold font-mono tabular-nums text-white">₹5,500–₹18k</div>
-            <div className="text-xs text-white/80 mt-0.5">Monthly Salary Plans</div>
+            <div className="text-xs text-white/85 mt-0.5">Monthly Salary Plans</div>
           </div>
-          <div>
+          <div className="rounded-xl bg-white/15 backdrop-blur-xs border border-white/20 p-3.5">
             <div className="text-lg font-extrabold font-mono tabular-nums text-white">50 / 100 / 150</div>
-            <div className="text-xs text-white/80 mt-0.5">Page Management</div>
+            <div className="text-xs text-white/85 mt-0.5">Page Management</div>
           </div>
-          <div>
+          <div className="rounded-xl bg-white/15 backdrop-blur-xs border border-white/20 p-3.5">
             <div className="text-lg font-extrabold font-mono tabular-nums text-white">₹200–₹750</div>
-            <div className="text-xs text-white/80 mt-0.5">Weekly Affiliate</div>
+            <div className="text-xs text-white/85 mt-0.5">Weekly Affiliate</div>
           </div>
-        </div>
+        </motion.div>
       </div>
 
       {/* Right Authentication Form */}
       <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-md bg-white border-2 border-blue-100 rounded-2xl p-7 sm:p-8 shadow-md">
-          <div className="lg:hidden flex items-center gap-2.5 mb-6">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 via-pink-600 to-rose-600 flex items-center justify-center text-white font-extrabold text-sm">
-              FE
-            </div>
-            <span className="text-lg font-extrabold tracking-tight bg-gradient-to-r from-blue-700 via-pink-600 to-rose-600 bg-clip-text text-transparent">
-              Facebook Earner
-            </span>
-          </div>
+        <motion.div
+          initial={{ opacity: 0, y: 20, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-md bg-white/95 backdrop-blur-md border border-indigo-100 rounded-2xl overflow-hidden shadow-xl"
+        >
+          <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 animate-gradient-flow" />
 
-          {/* Segmented Tabs */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg mb-6">
-            <button
-              type="button"
-              onClick={() => {
-                setTab('login');
-                setError('');
-                setInfoMessage('');
-              }}
-              className={`py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                tab === 'login' || tab === 'forgot'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Login
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('register');
-                setError('');
-                setInfoMessage('');
-              }}
-              className={`py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                tab === 'register'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Create Account
-            </button>
-          </div>
-
-          <div className="mb-6">
-            <h2 className="text-xl font-bold text-slate-900">
-              {tab === 'login'
-                ? 'Sign in to your account'
-                : tab === 'register'
-                  ? 'Create your creator account'
-                  : 'Reset your password'}
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              {tab === 'login'
-                ? 'Continue with Google OAuth or your registered email credentials.'
-                : tab === 'register'
-                  ? 'Receive your Unique User ID and unlock paid training onboarding.'
-                  : 'Enter your registered email address to receive a password reset link.'}
-            </p>
-          </div>
-
-          {/* Primary Google OAuth Button */}
-          {tab !== 'forgot' ? (
-            <>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleGoogleSignIn}
-                className="w-full flex items-center justify-center gap-3 px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors disabled:opacity-60"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                  />
-                </svg>
-                <span>Sign in with Google</span>
-              </button>
-
-              <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-2 justify-center">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Secure Google OAuth — you never share your Gmail password with us</span>
-              </div>
-
-              <div className="relative my-5">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-slate-200" />
-                </div>
-                <div className="relative flex justify-center text-xs">
-                  <span className="bg-white px-3 text-slate-400">or continue with email</span>
-                </div>
-              </div>
-            </>
-          ) : null}
-
-          <form onSubmit={handleEmailAuth} className="space-y-4">
-            {tab === 'register' ? (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Enter your full name"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600 focus:border-violet-600"
-                />
-              </div>
-            ) : null}
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Email Address
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600 focus:border-violet-600"
-              />
-            </div>
-
-            {tab !== 'forgot' ? (
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-slate-700">Password</label>
-                  {tab === 'login' ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTab('forgot');
-                        setError('');
-                        setInfoMessage('');
-                      }}
-                      className="text-xs font-medium text-violet-700 hover:underline"
-                    >
-                      Forgot Password?
-                    </button>
-                  ) : null}
-                </div>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600 focus:border-violet-600"
-                />
-              </div>
-            ) : null}
-
-            {tab === 'register' ? (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Referral Code (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={referralCode}
-                  onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                  placeholder="e.g., REF8A9B2C"
-                  className="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600 focus:border-violet-600"
-                />
-              </div>
-            ) : null}
-
-            {error ? (
-              <div className="flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            ) : null}
-
-            {infoMessage ? (
-              <div className="flex items-start gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{infoMessage}</span>
-              </div>
-            ) : null}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-60 rounded-lg transition-colors"
-            >
-              {tab === 'forgot' ? <KeyRound className="w-4 h-4" /> : null}
-              <span>
-                {loading
-                  ? 'Please wait...'
-                  : tab === 'login'
-                    ? 'Login'
-                    : tab === 'register'
-                      ? 'Create Account'
-                      : 'Send Reset Link'}
+          <div className="p-7 sm:p-8">
+            <div className="lg:hidden mb-6">
+              <span className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 bg-clip-text text-transparent">
+                Facebook Earner
               </span>
-              {!loading && tab !== 'forgot' ? <ArrowRight className="w-4 h-4" /> : null}
-            </button>
+            </div>
 
-            {tab === 'forgot' ? (
+            {/* Animated Segmented Tabs */}
+            <div className="grid grid-cols-2 gap-1 p-1 bg-indigo-50/90 border border-indigo-100 rounded-xl mb-6">
               <button
                 type="button"
                 onClick={() => {
@@ -455,13 +275,236 @@ export function AuthScreen() {
                   setError('');
                   setInfoMessage('');
                 }}
-                className="w-full text-center text-xs font-medium text-slate-600 hover:text-slate-900"
+                className={`relative py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                  tab === 'login' || tab === 'forgot'
+                    ? 'text-white'
+                    : 'text-slate-600 hover:text-indigo-700'
+                }`}
               >
-                Back to Login
+                {tab === 'login' || tab === 'forgot' ? (
+                  <motion.span
+                    layoutId="authActiveTab"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg bg-gradient-to-r from-blue-600 via-indigo-600 to-fuchsia-600 shadow-sm"
+                  />
+                ) : null}
+                <span className="relative z-10">Login</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('register');
+                  setError('');
+                  setInfoMessage('');
+                }}
+                className={`relative py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                  tab === 'register'
+                    ? 'text-white'
+                    : 'text-slate-600 hover:text-indigo-700'
+                }`}
+              >
+                {tab === 'register' ? (
+                  <motion.span
+                    layoutId="authActiveTab"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg bg-gradient-to-r from-fuchsia-600 via-pink-600 to-rose-600 shadow-sm"
+                  />
+                ) : null}
+                <span className="relative z-10">Create Account</span>
+              </button>
+            </div>
+
+            <div className="mb-6">
+              <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
+                {tab === 'login'
+                  ? 'Sign in to your account'
+                  : tab === 'register'
+                    ? 'Create your creator account'
+                    : 'Reset your password'}
+              </h2>
+              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                {tab === 'login'
+                  ? 'Continue with Google OAuth or your registered email credentials.'
+                  : tab === 'register'
+                    ? 'Receive your Unique User ID and unlock paid training onboarding.'
+                    : 'Enter your registered email address to receive a password reset link.'}
+              </p>
+            </div>
+
+            {/* Primary Google OAuth Button */}
+            {tab !== 'forgot' ? (
+              <>
+                <motion.button
+                  whileHover={{ y: -1, scale: 1.01 }}
+                  whileTap={{ scale: 0.98 }}
+                  type="button"
+                  disabled={loading}
+                  onClick={handleGoogleSignIn}
+                  className="w-full flex items-center justify-center gap-3 px-4 py-2.5 text-sm font-bold text-slate-800 bg-white hover:bg-blue-50/50 border border-indigo-200 hover:border-blue-400 rounded-xl shadow-xs transition-colors disabled:opacity-60"
+                >
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                    />
+                  </svg>
+                  <span>Continue with Google</span>
+                </motion.button>
+
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-2.5 justify-center">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Secure Google OAuth — your password stays private</span>
+                </div>
+
+                <div className="relative my-5">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-slate-200" />
+                  </div>
+                  <div className="relative flex justify-center text-xs">
+                    <span className="bg-white px-3 text-slate-400">or continue with email</span>
+                  </div>
+                </div>
+              </>
             ) : null}
-          </form>
-        </div>
+
+            <form onSubmit={handleEmailAuth} className="space-y-4">
+              {tab === 'register' ? (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Enter your full name"
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50/60 focus:bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-fuchsia-500/25 focus:border-fuchsia-500 transition-colors"
+                  />
+                </div>
+              ) : null}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50/60 focus:bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 transition-colors"
+                />
+              </div>
+
+              {tab !== 'forgot' ? (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold text-slate-700">Password</label>
+                    {tab === 'login' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('forgot');
+                          setError('');
+                          setInfoMessage('');
+                        }}
+                        className="text-xs font-semibold text-fuchsia-700 hover:underline"
+                      >
+                        Forgot Password?
+                      </button>
+                    ) : null}
+                  </div>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50/60 focus:bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 transition-colors"
+                  />
+                </div>
+              ) : null}
+
+              {tab === 'register' ? (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Referral Code (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={referralCode}
+                    onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                    placeholder="e.g., REF8A9B2C"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-slate-50/60 focus:bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-fuchsia-500/25 focus:border-fuchsia-500 transition-colors"
+                  />
+                </div>
+              ) : null}
+
+              {error ? (
+                <div className="flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              ) : null}
+
+              {infoMessage ? (
+                <div className="flex items-start gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{infoMessage}</span>
+                </div>
+              ) : null}
+
+              <motion.button
+                whileHover={{ y: -1, scale: 1.01 }}
+                whileTap={{ scale: 0.98 }}
+                type="submit"
+                disabled={loading}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-60 rounded-xl shadow-md transition-all"
+              >
+                {tab === 'forgot' ? <KeyRound className="w-4 h-4" /> : null}
+                <span>
+                  {loading
+                    ? 'Please wait...'
+                    : tab === 'login'
+                      ? 'Login'
+                      : tab === 'register'
+                        ? 'Create Account'
+                        : 'Send Reset Link'}
+                </span>
+                {!loading && tab !== 'forgot' ? <ArrowRight className="w-4 h-4" /> : null}
+              </motion.button>
+
+              {tab === 'forgot' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('login');
+                    setError('');
+                    setInfoMessage('');
+                  }}
+                  className="w-full text-center text-xs font-semibold text-slate-600 hover:text-indigo-700"
+                >
+                  Back to Login
+                </button>
+              ) : null}
+            </form>
+          </div>
+        </motion.div>
       </div>
     </div>
   );

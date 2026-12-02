@@ -31,12 +31,16 @@ function PlatformRouter() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-pink-50 to-rose-50 flex items-center justify-center p-6">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 via-fuchsia-600 to-rose-600 text-white font-bold text-sm flex items-center justify-center shadow-md">
-            FE
+      <div className="min-h-screen bg-vibrant-canvas flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-4 bg-white/85 backdrop-blur-md border border-indigo-100 rounded-2xl px-10 py-8 shadow-lg">
+          <div className="relative w-12 h-12">
+            <div className="absolute inset-0 rounded-full border-3 border-indigo-100" />
+            <div className="absolute inset-0 rounded-full border-3 border-transparent border-t-blue-600 border-r-fuchsia-500 animate-spin" />
           </div>
-          <div className="text-sm font-semibold text-slate-700">Connecting to Facebook Earner...</div>
+          <div className="text-lg font-extrabold tracking-tight bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 bg-clip-text text-transparent">
+            Facebook Earner
+          </div>
+          <div className="text-xs font-medium text-slate-500">Connecting to your workspace...</div>
         </div>
       </div>
     );
@@ -53,8 +57,8 @@ function PlatformRouter() {
 
   if (initializingProfile || !userProfile) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-pink-50 to-rose-50 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-blue-200 rounded-2xl px-8 py-6 text-center space-y-4 shadow-sm">
+      <div className="min-h-screen bg-vibrant-canvas flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white/90 backdrop-blur-md border border-indigo-100 rounded-2xl px-8 py-7 text-center space-y-4 shadow-lg">
           {profileSyncError && !initializingProfile ? (
             <>
               <div className="text-base font-bold text-slate-900">Unable to reach server</div>
@@ -63,26 +67,32 @@ function PlatformRouter() {
                 <button
                   type="button"
                   onClick={() => void retryProfileSync()}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-rose-600 text-white text-xs font-semibold shadow-sm hover:opacity-95 transition"
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 text-white text-xs font-bold shadow-md transition-all"
                 >
                   Retry Connection
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleLogout()}
-                  className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold hover:bg-slate-100 transition"
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
                 >
                   Sign Out
                 </button>
               </div>
             </>
           ) : (
-            <>
-              <div className="text-sm font-bold text-slate-900">Setting up your workspace</div>
-              <div className="text-xs text-slate-500">
-                Syncing your unique User ID, wallet, and live settings...
+            <div className="flex flex-col items-center gap-3.5">
+              <div className="relative w-11 h-11">
+                <div className="absolute inset-0 rounded-full border-3 border-pink-100" />
+                <div className="absolute inset-0 rounded-full border-3 border-transparent border-t-fuchsia-600 border-r-blue-600 animate-spin" />
               </div>
-            </>
+              <div className="space-y-1">
+                <div className="text-sm font-extrabold text-slate-900">Setting up your workspace</div>
+                <div className="text-xs text-slate-500">
+                  Syncing your unique User ID, wallet, and live settings...
+                </div>
+              </div>
+            </div>
           )}
         </div>
         <ToastStack toasts={toasts} onDismiss={dismissToast} />

@@ -6,10 +6,49 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+@keyframes gradient-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes float-slow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(14px, -16px, 0) scale(1.06);
+  }
+}
+
+@keyframes float-delayed {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-16px, 14px, 0) scale(1.08);
+  }
+}
+
+@keyframes shimmer-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
+    background-color: #f4f6ff;
     color: #0f172a;
     scroll-behavior: smooth;
   }
@@ -24,6 +63,59 @@
   }
 }
 
+.bg-vibrant-canvas {
+  background-color: #f4f6ff;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.14) 0px, transparent 48%),
+    radial-gradient(at 100% 0%, rgba(236, 72, 153, 0.13) 0px, transparent 48%),
+    radial-gradient(at 95% 95%, rgba(244, 63, 94, 0.11) 0px, transparent 48%),
+    radial-gradient(at 5% 95%, rgba(139, 92, 246, 0.11) 0px, transparent 48%);
+}
+
+.bg-admin-vibrant-canvas {
+  background-color: #f8f5ff;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(124, 58, 237, 0.13) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(236, 72, 153, 0.12) 0px, transparent 50%),
+    radial-gradient(at 50% 100%, rgba(59, 130, 246, 0.08) 0px, transparent 50%);
+}
+
+.animate-gradient-flow {
+  background-size: 220% 220%;
+  animation: gradient-flow 9s ease infinite;
+}
+
+.animate-float-slow {
+  animation: float-slow 8s ease-in-out infinite;
+}
+
+.animate-float-delayed {
+  animation: float-delayed 10s ease-in-out infinite;
+}
+
+.animate-shimmer-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.animate-shimmer-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: shimmer-slide 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-gradient-flow,
+  .animate-float-slow,
+  .animate-float-delayed,
+  .animate-shimmer-bar::after {
+    animation: none !important;
+  }
+}
+
 /* Subtle custom scrollbars for dense fintech tables */
 ::-webkit-scrollbar {
   width: 6px;
@@ -31,14 +123,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #eef2ff;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 3px;
+  background: #a5b4fc;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #6366f1;
 }

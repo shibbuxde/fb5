@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -169,9 +170,9 @@ export function LinkAmountStatus({
 }) {
   const badge = getLinkApprovalBadge(status);
   return (
-    <div className="inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+    <div className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
       <span
-        className={`font-mono tabular-nums font-extrabold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg ${
+        className={`font-mono tabular-nums font-extrabold text-blue-700 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-lg ${
           compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-xs'
         }`}
       >
@@ -213,17 +214,23 @@ export function MetricCell({
   accent?: boolean;
 }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-5">
-      <div className="text-xs font-medium text-slate-500 mb-1.5">{label}</div>
+    <motion.div
+      whileHover={{ y: -3 }}
+      transition={{ duration: 0.18 }}
+      className="bg-white/95 border border-indigo-100 hover:border-indigo-200 rounded-2xl p-5 shadow-xs hover:shadow-md transition-shadow"
+    >
+      <div className="text-xs font-semibold text-slate-500 mb-1.5">{label}</div>
       <div
-        className={`text-2xl font-bold font-mono tabular-nums tracking-tight ${
-          accent ? 'text-violet-700' : 'text-slate-900'
+        className={`text-2xl font-extrabold font-mono tabular-nums tracking-tight ${
+          accent
+            ? 'bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 bg-clip-text text-transparent'
+            : 'text-slate-900'
         }`}
       >
         {value}
       </div>
       {subtext ? <div className="text-xs text-slate-500 mt-1.5">{subtext}</div> : null}
-    </div>
+    </motion.div>
   );
 }
 
@@ -270,29 +277,43 @@ export function ModalShell({
   children: React.ReactNode;
   maxWidth?: string;
 }) {
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[2px]">
-      <div
-        className={`w-full ${maxWidth} bg-white border border-slate-200 rounded-xl shadow-xl max-h-[90vh] flex flex-col overflow-hidden`}
-      >
-        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">{title}</h3>
-            {subtitle ? <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p> : null}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-xs"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            className={`w-full ${maxWidth} bg-white border border-indigo-100 rounded-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden`}
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-6 overflow-y-auto">{children}</div>
-      </div>
-    </div>
+            <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600" />
+            <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">{title}</h3>
+                {subtitle ? <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p> : null}
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close modal"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto">{children}</div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
@@ -484,37 +505,48 @@ export function ToastStack({
   toasts: ToastMessage[];
   onDismiss: (id: string) => void;
 }) {
-  if (toasts.length === 0) return null;
   return (
     <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          className="pointer-events-auto bg-white border border-slate-200 rounded-xl shadow-lg p-4 flex items-start gap-3"
-        >
-          {t.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-          ) : t.type === 'error' ? (
-            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          ) : (
-            <Info className="w-5 h-5 text-violet-600 shrink-0 mt-0.5" />
-          )}
-          <div className="flex-1 min-w-0">
-            <div className="text-sm font-semibold text-slate-900">{t.title}</div>
-            {t.description ? (
-              <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">{t.description}</div>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            onClick={() => onDismiss(t.id)}
-            aria-label="Dismiss notification"
-            className="text-slate-400 hover:text-slate-600"
+      <AnimatePresence initial={false}>
+        {toasts.map((t) => (
+          <motion.div
+            key={t.id}
+            initial={{ opacity: 0, x: 40, scale: 0.95 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 30, scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+            className={`pointer-events-auto bg-white/95 backdrop-blur-md border rounded-2xl shadow-xl p-4 flex items-start gap-3 ${
+              t.type === 'success'
+                ? 'border-emerald-200'
+                : t.type === 'error'
+                  ? 'border-rose-200'
+                  : 'border-indigo-200'
+            }`}
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      ))}
+            {t.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : t.type === 'error' ? (
+              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            ) : (
+              <Info className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
+            )}
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-bold text-slate-900">{t.title}</div>
+              {t.description ? (
+                <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">{t.description}</div>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => onDismiss(t.id)}
+              aria-label="Dismiss notification"
+              className="text-slate-400 hover:text-slate-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }

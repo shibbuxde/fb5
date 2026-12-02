@@ -42,6 +42,7 @@ import {
   AdminWeeklyVerificationTab,
   VioletSubTabBar,
 } from './AdminOperationsTabs';
+import { AdminUserReferralInspector } from './AdminUserReferralInspector';
 import type { AdminDataset } from './useAdminData';
 
 const WITHDRAWAL_STATUSES: WithdrawalStatus[] = [
@@ -53,13 +54,35 @@ const WITHDRAWAL_STATUSES: WithdrawalStatus[] = [
   'Rejected',
 ];
 
-// ==================== 1. GMAIL REFERRAL TREE & AFFILIATE MANAGEMENT ====================
-export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
+// ==================== 1. USERS, GMAIL REFERRAL TREE & AFFILIATE MANAGEMENT ====================
+export function AdminSalaryAffiliateTab({
+  data,
+  initialSelectedUid = null,
+  onSelectUid,
+}: {
+  data: AdminDataset;
+  initialSelectedUid?: string | null;
+  onSelectUid?: (uid: string) => void;
+}) {
   const { userProfile, settings, pushToast } = useApp();
-  const [subTab, setSubTab] = useState<'tree' | 'referrals' | 'rates'>('tree');
+  const [subTab, setSubTab] = useState<'inspector' | 'tree' | 'referrals' | 'rates'>('inspector');
+  const [localSelectedUid, setLocalSelectedUid] = useState<string | null>(initialSelectedUid);
   const [treeFilter, setTreeFilter] = useState<'WITH_REFS' | 'ALL'>('WITH_REFS');
   const [treeSearch, setTreeSearch] = useState('');
   const [collapsedUids, setCollapsedUids] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (initialSelectedUid) {
+      setLocalSelectedUid(initialSelectedUid);
+      setSubTab('inspector');
+    }
+  }, [initialSelectedUid]);
+
+  const handleInspectUser = (uid: string) => {
+    setLocalSelectedUid(uid);
+    if (onSelectUid) onSelectUid(uid);
+    setSubTab('inspector');
+  };
 
   const [sal50, setSal50] = useState(String(settings.plan50MonthlySalary));
   const [sal100, setSal100] = useState(String(settings.plan100MonthlySalary));
@@ -154,29 +177,30 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
   return (
     <div className="space-y-6">
       {/* Vibrant Violet-Pink Hero Summary */}
-      <div className="bg-gradient-to-r from-violet-700 via-fuchsia-600 to-pink-600 rounded-2xl p-5 sm:p-6 text-white shadow-md">
+      <div className="bg-gradient-to-r from-violet-700 via-fuchsia-600 to-pink-600 animate-gradient-flow rounded-3xl p-5 sm:p-6 text-white shadow-lg shadow-fuchsia-500/20">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-              Gmail Referral Tree &amp; Active Downline
+              Users Directory, Referral Network &amp; Full Control
             </h1>
             <p className="text-xs sm:text-sm text-white/90 mt-1">
-              Har Gmail ke neeche kitne Gmail jude hue hain aur unme se kitne daily{' '}
+              Kisi bhi user ko select karein — uski poori work history, kisne usko refer kiya, uske
+              through kon-kon add hua, daily{' '}
               <span className="font-extrabold underline decoration-white/60">
                 {DAILY_ACTIVE_PAGE_THRESHOLD}+ pages
               </span>{' '}
-              submit karke Active work kar rahe hain.
+              progress aur complete admin controls ek jagah.
             </p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
             <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2.5">
-              <div className="text-[11px] font-semibold text-white/85">Referrer Gmails</div>
+              <div className="text-[11px] font-semibold text-white/85">Total Users</div>
               <div className="text-lg font-extrabold font-mono tabular-nums">
-                {parentsWithRefsCount}
+                {data.users.length}
               </div>
             </div>
             <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2.5">
-              <div className="text-[11px] font-semibold text-white/85">Total Joined Gmails</div>
+              <div className="text-[11px] font-semibold text-white/85">Total Referrals</div>
               <div className="text-lg font-extrabold font-mono tabular-nums">
                 {analytics.totalReferralsCount}
               </div>
@@ -200,14 +224,27 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <VioletSubTabBar
           tabs={[
-            { id: 'tree', label: 'Gmail Referral Tree', count: analytics.totalReferralsCount },
-            { id: 'referrals', label: 'All Referrals', count: data.affiliateReferrals.length },
+            { id: 'inspector', label: 'User & Referral Inspector', count: data.users.length },
+            { id: 'tree', label: 'Referral Network Tree', count: analytics.totalReferralsCount },
+            { id: 'referrals', label: 'All Referrals Control', count: data.affiliateReferrals.length },
             { id: 'rates', label: 'Rates & History' },
           ]}
           active={subTab}
           onChange={setSubTab}
         />
       </div>
+
+      {/* Sub-tab 0: Full 360° User & Referral Inspector */}
+      {subTab === 'inspector' ? (
+        <AdminUserReferralInspector
+          data={data}
+          selectedUid={localSelectedUid}
+          onSelectUid={(uid) => {
+            setLocalSelectedUid(uid);
+            if (onSelectUid) onSelectUid(uid);
+          }}
+        />
+      ) : null}
 
       {/* Sub-tab 1: Gmail-to-Gmail Referral Tree */}
       {subTab === 'tree' ? (
@@ -311,6 +348,13 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
                             {formatINR(row.totalCommissionEarned)}
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => handleInspectUser(row.referrer.uid)}
+                          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 rounded-xl shadow-xs whitespace-nowrap"
+                        >
+                          Full Details →
+                        </button>
                         {hasChildren ? (
                           <button
                             type="button"
@@ -354,13 +398,20 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
                               return (
                                 <tr key={child.uid} className="hover:bg-pink-50/30">
                                   <td className="py-3 px-4">
-                                    <div className="font-bold text-slate-900 break-all">
-                                      {child.email}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500">
-                                      {child.fullName}{' '}
-                                      {child.userCode ? `· ${child.userCode}` : ''}
-                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInspectUser(child.uid)}
+                                      className="text-left group"
+                                    >
+                                      <div className="font-bold text-indigo-900 group-hover:text-fuchsia-700 group-hover:underline break-all">
+                                        {child.email}
+                                      </div>
+                                      <div className="text-[11px] text-slate-500">
+                                        {child.fullName}{' '}
+                                        {child.userCode ? `· ${child.userCode}` : ''} · Click for full
+                                        history
+                                      </div>
+                                    </button>
                                   </td>
                                   <td className="py-3 px-4 font-mono font-semibold text-violet-700 whitespace-nowrap">
                                     {child.planPages ? `${child.planPages} Pages` : 'No Plan'}
@@ -461,20 +512,33 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
                     return (
                       <tr key={r.id} className="hover:bg-pink-50/30">
                         <td className="py-3 px-4">
-                          <div className="font-bold text-violet-800 break-all">
-                            {parentUser?.email || r.referrerCode}
-                          </div>
-                          <div className="font-mono text-[11px] text-slate-500">
-                            {r.referrerCode}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleInspectUser(r.referrerUid)}
+                            className="text-left group"
+                          >
+                            <div className="font-bold text-violet-800 group-hover:text-pink-600 group-hover:underline break-all">
+                              {parentUser?.email || r.referrerCode}
+                            </div>
+                            <div className="font-mono text-[11px] text-slate-500">
+                              {parentUser?.fullName ? `${parentUser.fullName} · ` : ''}
+                              {r.referrerCode}
+                            </div>
+                          </button>
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-bold text-slate-900 break-all">
-                            {childUser?.email || r.referredCode}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {r.referredName} · {r.referredCode}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleInspectUser(r.referredUid)}
+                            className="text-left group"
+                          >
+                            <div className="font-bold text-slate-900 group-hover:text-fuchsia-700 group-hover:underline break-all">
+                              {childUser?.email || r.referredCode}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {r.referredName} · {r.referredCode}
+                            </div>
+                          </button>
                         </td>
                         <td className="py-3 px-4 font-mono">
                           {r.referredPlanPages || 0} Plan · {r.activePagesCount || 0} Active

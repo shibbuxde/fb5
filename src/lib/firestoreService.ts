@@ -1843,6 +1843,281 @@ export async function adminUpdateReferralStatus(
   }
 }
 
+export async function adminUpsertReferralStatus(
+  admin: UserProfile,
+  referrer: UserProfile,
+  referred: UserProfile,
+  status: 'pending' | 'active' | 'inactive' | 'flagged',
+) {
+  const referralId = `${referrer.uid}_${referred.uid}`;
+  const refDoc = doc(db, 'affiliate_referrals', referralId);
+  try {
+    const snap = await getDoc(refDoc);
+    if (snap.exists()) {
+      await updateDoc(refDoc, {
+        status,
+        trainingVerified: Boolean(referred.trainingVerified),
+        referredPlanPages: referred.activePlanPages || 0,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(refDoc, {
+        referrerUid: referrer.uid,
+        referrerCode: referrer.referralCode,
+        referredUid: referred.uid,
+        referredCode: referred.userCode,
+        referredName: referred.fullName.slice(0, 120),
+        referredPlanPages: referred.activePlanPages || 0,
+        activePagesCount: 0,
+        inactivePagesCount: 0,
+        trainingVerified: Boolean(referred.trainingVerified),
+        status,
+        lastWeekCommission: 0,
+        totalCommissionEarned: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await logAdminAction(
+      admin.uid,
+      admin.email,
+      `Referral Status -> ${status}`,
+      'affiliate_referral',
+      referralId,
+      `${referrer.email} -> ${referred.email} set to ${status}`,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `affiliate_referrals/${referralId}`);
+  }
+}
+
+export async function adminToggleUserAccountStatus(
+  admin: UserProfile,
+  targetUser: UserProfile,
+  accountStatus: 'active' | 'suspended',
+) {
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', targetUser.uid), {
+      accountStatus,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'notifications', generateDocId('ntf')), {
+      userId: targetUser.uid,
+      eventType: accountStatus === 'active' ? 'account_reactivated' : 'account_suspended',
+      title: accountStatus === 'active' ? 'Account Activated' : 'Account Suspended',
+      message:
+        accountStatus === 'active'
+          ? 'Your Facebook Earner account has been reactivated by Admin.'
+          : 'Your account has been temporarily suspended by Admin. Please contact Support.',
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'admin_activity_logs', generateDocId('log')), {
+      adminUid: admin.uid,
+      adminEmail: admin.email,
+      action: accountStatus === 'active' ? 'Activated User Account' : 'Suspended User Account',
+      targetType: 'user',
+      targetId: targetUser.uid,
+      details: `${targetUser.email} (${targetUser.userCode}) -> ${accountStatus}`,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+export async function adminAssignOrChangeReferrer(
+  admin: UserProfile,
+  targetUser: UserProfile,
+  newReferrer: UserProfile | null,
+) {
+  if (newReferrer && newReferrer.uid === targetUser.uid) {
+    throw new Error('A user cannot refer themselves.');
+  }
+
+  try {
+    const oldReferrerUid = targetUser.referredByUid || '';
+    const batch = writeBatch(db);
+
+    batch.update(doc(db, 'users', targetUser.uid), {
+      referredByUid: newReferrer ? newReferrer.uid : '',
+      referredByCode: newReferrer ? newReferrer.referralCode : '',
+      updatedAt: serverTimestamp(),
+    });
+
+    if (oldReferrerUid && oldReferrerUid !== newReferrer?.uid) {
+      const oldRefDoc = doc(db, 'affiliate_referrals', `${oldReferrerUid}_${targetUser.uid}`);
+      const oldSnap = await getDoc(oldRefDoc);
+      if (oldSnap.exists()) {
+        batch.update(oldRefDoc, {
+          status: 'inactive',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    if (newReferrer) {
+      const newRefDoc = doc(db, 'affiliate_referrals', `${newReferrer.uid}_${targetUser.uid}`);
+      const newSnap = await getDoc(newRefDoc);
+      const nextStatus = targetUser.activePlanPages ? 'active' : 'pending';
+      if (newSnap.exists()) {
+        batch.update(newRefDoc, {
+          referrerCode: newReferrer.referralCode,
+          referredName: targetUser.fullName.slice(0, 120),
+          referredPlanPages: targetUser.activePlanPages || 0,
+          trainingVerified: Boolean(targetUser.trainingVerified),
+          status: nextStatus,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(newRefDoc, {
+          referrerUid: newReferrer.uid,
+          referrerCode: newReferrer.referralCode,
+          referredUid: targetUser.uid,
+          referredCode: targetUser.userCode,
+          referredName: targetUser.fullName.slice(0, 120),
+          referredPlanPages: targetUser.activePlanPages || 0,
+          activePagesCount: 0,
+          inactivePagesCount: 0,
+          trainingVerified: Boolean(targetUser.trainingVerified),
+          status: nextStatus,
+          lastWeekCommission: 0,
+          totalCommissionEarned: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      batch.set(doc(db, 'notifications', generateDocId('ntf')), {
+        userId: newReferrer.uid,
+        eventType: 'referral_linked',
+        title: 'Referral Linked to Your Account',
+        message: `${targetUser.fullName} (${targetUser.userCode}) is now linked under your referral network.`,
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    batch.set(doc(db, 'admin_activity_logs', generateDocId('log')), {
+      adminUid: admin.uid,
+      adminEmail: admin.email,
+      action: newReferrer ? 'Updated User Referrer' : 'Unlinked User Referrer',
+      targetType: 'user',
+      targetId: targetUser.uid,
+      details: newReferrer
+        ? `${targetUser.email} referred by ${newReferrer.email} (${newReferrer.referralCode})`
+        : `Cleared referrer for ${targetUser.email}`,
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+export async function adminCreditAffiliateBonus(
+  admin: UserProfile,
+  referrer: UserProfile,
+  referred: UserProfile | null,
+  amount: number,
+  note: string,
+) {
+  const cleanAmount = round2(amount);
+  if (cleanAmount <= 0) throw new Error('Commission amount must be greater than 0.');
+
+  try {
+    const walletRef = doc(db, 'wallets', referrer.uid);
+    const walletSnap = await getDoc(walletRef);
+    const wallet: UserWallet = walletSnap.exists()
+      ? (walletSnap.data() as UserWallet)
+      : {
+          userId: referrer.uid,
+          availableBalance: 0,
+          reservedBalance: 0,
+          pendingEarnings: 0,
+          totalSalaryIncome: 0,
+          totalAffiliateIncome: 0,
+          currentWeekEarnings: 0,
+          totalWithdrawn: 0,
+          lifetimeEarnings: 0,
+        };
+
+    const desc =
+      note.trim() ||
+      (referred
+        ? `Affiliate commission bonus for referring ${referred.fullName} (${referred.userCode})`
+        : `Manual affiliate commission credit by Admin`);
+
+    const batch = writeBatch(db);
+    batch.set(walletRef, {
+      userId: referrer.uid,
+      availableBalance: round2(wallet.availableBalance + cleanAmount),
+      reservedBalance: round2(wallet.reservedBalance),
+      pendingEarnings: round2(wallet.pendingEarnings),
+      totalSalaryIncome: round2(wallet.totalSalaryIncome),
+      totalAffiliateIncome: round2(wallet.totalAffiliateIncome + cleanAmount),
+      currentWeekEarnings: round2(wallet.currentWeekEarnings + cleanAmount),
+      totalWithdrawn: round2(wallet.totalWithdrawn),
+      lifetimeEarnings: round2(wallet.lifetimeEarnings + cleanAmount),
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'wallet_transactions', generateDocId('txn')), {
+      txnCode: generateShortCode('TXN-'),
+      userId: referrer.uid,
+      type: 'Affiliate Commission' as WalletTransactionType,
+      direction: 'credit',
+      amount: cleanAmount,
+      description: desc.slice(0, 400),
+      referenceId: referred ? `${referrer.uid}_${referred.uid}` : admin.uid,
+      status: 'Completed',
+      createdAt: serverTimestamp(),
+    });
+
+    if (referred) {
+      const refDoc = doc(db, 'affiliate_referrals', `${referrer.uid}_${referred.uid}`);
+      const refSnap = await getDoc(refDoc);
+      if (refSnap.exists()) {
+        const prev = refSnap.data();
+        batch.update(refDoc, {
+          lastWeekCommission: cleanAmount,
+          totalCommissionEarned: round2((prev.totalCommissionEarned || 0) + cleanAmount),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    batch.set(doc(db, 'notifications', generateDocId('ntf')), {
+      userId: referrer.uid,
+      eventType: 'affiliate_commission_credited',
+      title: 'Affiliate Commission Credited',
+      message: `₹${cleanAmount.toFixed(2)} affiliate commission has been credited to your wallet. ${desc}`.slice(
+        0,
+        600,
+      ),
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'admin_activity_logs', generateDocId('log')), {
+      adminUid: admin.uid,
+      adminEmail: admin.email,
+      action: 'Credited Affiliate Commission',
+      targetType: 'wallet',
+      targetId: referrer.uid,
+      details: `${referrer.email} +₹${cleanAmount}${referred ? ` (from ${referred.email})` : ''}: ${desc}`,
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `wallets/${referrer.uid}`);
+  }
+}
+
 export async function submitSupportTicket(
   user: UserProfile,
   subject: string,
