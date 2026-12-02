@@ -1,5 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, Copy, QrCode, Save, Search, Upload, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Flame,
+  Mail,
+  QrCode,
+  Save,
+  Search,
+  Upload,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
   adminAdjustUserWallet,
@@ -9,16 +23,25 @@ import {
   adminUpdateReferralStatus,
 } from '../../lib/firestoreService';
 import {
-  calculateWeeklyCommission,
-  calculateWeeklySalary,
   compressImageToDataUrl,
   DEFAULT_TRAINING_BANNER,
   formatINR,
   formatTimestamp,
-  getCurrentWeekKey,
+  getPerLinkAmount,
+  round2,
 } from '../../lib/utils';
 import type { AdminSettings, WalletTransactionType, WithdrawalStatus } from '../../types';
 import { DefaultPaymentQrSvg, StatusText } from '../CommonUI';
+import {
+  computeAdminGmailAnalytics,
+  DAILY_ACTIVE_PAGE_THRESHOLD,
+} from './adminAnalytics';
+import {
+  AdminTrainingEditorSection,
+  AdminTrainingPaymentsSection,
+  AdminWeeklyVerificationTab,
+  VioletSubTabBar,
+} from './AdminOperationsTabs';
 import type { AdminDataset } from './useAdminData';
 
 const WITHDRAWAL_STATUSES: WithdrawalStatus[] = [
@@ -30,51 +53,13 @@ const WITHDRAWAL_STATUSES: WithdrawalStatus[] = [
   'Rejected',
 ];
 
-function SubTabBar<T extends string>({
-  tabs,
-  active,
-  onChange,
-}: {
-  tabs: { id: T; label: string; count?: number }[];
-  active: T;
-  onChange: (id: T) => void;
-}) {
-  return (
-    <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
-      {tabs.map((tab) => {
-        const isActive = active === tab.id;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => onChange(tab.id)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              isActive
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <span>{tab.label}</span>
-            {typeof tab.count === 'number' && tab.count > 0 ? (
-              <span
-                className={`font-mono tabular-nums text-[11px] ${
-                  isActive ? 'text-violet-700' : 'text-slate-500'
-                }`}
-              >
-                ({tab.count})
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// ==================== 5. SALARY & AFFILIATE MANAGEMENT (3 FOCUSED SUB-TABS) ====================
+// ==================== 1. GMAIL REFERRAL TREE & AFFILIATE MANAGEMENT ====================
 export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
-  const { userProfile, settings, setAdminView, pushToast } = useApp();
-  const [subTab, setSubTab] = useState<'estimates' | 'referrals' | 'rates'>('estimates');
+  const { userProfile, settings, pushToast } = useApp();
+  const [subTab, setSubTab] = useState<'tree' | 'referrals' | 'rates'>('tree');
+  const [treeFilter, setTreeFilter] = useState<'WITH_REFS' | 'ALL'>('WITH_REFS');
+  const [treeSearch, setTreeSearch] = useState('');
+  const [collapsedUids, setCollapsedUids] = useState<Record<string, boolean>>({});
 
   const [sal50, setSal50] = useState(String(settings.plan50MonthlySalary));
   const [sal100, setSal100] = useState(String(settings.plan100MonthlySalary));
@@ -82,6 +67,7 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
   const [com50, setCom50] = useState(String(settings.plan50WeeklyCommission));
   const [com100, setCom100] = useState(String(settings.plan100WeeklyCommission));
   const [com150, setCom150] = useState(String(settings.plan150WeeklyCommission));
+  const [perLinkRateInput, setPerLinkRateInput] = useState(String(getPerLinkAmount(settings)));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -91,11 +77,53 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
     setCom50(String(settings.plan50WeeklyCommission));
     setCom100(String(settings.plan100WeeklyCommission));
     setCom150(String(settings.plan150WeeklyCommission));
+    setPerLinkRateInput(String(getPerLinkAmount(settings)));
   }, [settings]);
+
+  const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
+
+  const parentsWithRefsCount = useMemo(
+    () => analytics.referralTree.filter((r) => r.totalJoined > 0).length,
+    [analytics.referralTree],
+  );
+
+  const activeDownlineTodayCount = useMemo(
+    () => analytics.referralTree.reduce((sum, r) => sum + r.activeJoinedToday, 0),
+    [analytics.referralTree],
+  );
+
+  const totalAffiliatePaid = useMemo(
+    () => analytics.referralTree.reduce((sum, r) => sum + r.totalCommissionEarned, 0),
+    [analytics.referralTree],
+  );
+
+  const filteredTree = useMemo(() => {
+    const q = treeSearch.trim().toLowerCase();
+    return analytics.referralTree.filter((row) => {
+      if (treeFilter === 'WITH_REFS' && row.totalJoined === 0) return false;
+      if (!q) return true;
+      if (
+        row.referrerEmail.toLowerCase().includes(q) ||
+        row.referrer.fullName.toLowerCase().includes(q) ||
+        row.referrer.referralCode.toLowerCase().includes(q) ||
+        row.referrer.userCode.toLowerCase().includes(q)
+      ) {
+        return true;
+      }
+      return row.children.some(
+        (c) =>
+          c.email.toLowerCase().includes(q) ||
+          c.fullName.toLowerCase().includes(q) ||
+          c.userCode.toLowerCase().includes(q),
+      );
+    });
+  }, [analytics.referralTree, treeFilter, treeSearch]);
 
   if (!userProfile) return null;
 
-  const approvedPlans = data.planPurchases.filter((p) => p.paymentStatus === 'approved');
+  const toggleCollapse = (uid: string) => {
+    setCollapsedUids((prev) => ({ ...prev, [uid]: !prev[uid] }));
+  };
 
   const handleSaveRates = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,6 +137,7 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
         plan50WeeklyCommission: Math.max(0, Number(com50) || 0),
         plan100WeeklyCommission: Math.max(0, Number(com100) || 0),
         plan150WeeklyCommission: Math.max(0, Number(com150) || 0),
+        perLinkAmount: Math.max(0, Math.min(10000, round2(Number(perLinkRateInput) || 0))),
       });
       pushToast(
         'success',
@@ -124,19 +153,55 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Salary &amp; Affiliates
-          </h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Track weekly payout estimates, manage referrals, or adjust salary &amp; commission rates.
-          </p>
+      {/* Vibrant Violet-Pink Hero Summary */}
+      <div className="bg-gradient-to-r from-violet-700 via-fuchsia-600 to-pink-600 rounded-2xl p-5 sm:p-6 text-white shadow-md">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+              Gmail Referral Tree &amp; Active Downline
+            </h1>
+            <p className="text-xs sm:text-sm text-white/90 mt-1">
+              Har Gmail ke neeche kitne Gmail jude hue hain aur unme se kitne daily{' '}
+              <span className="font-extrabold underline decoration-white/60">
+                {DAILY_ACTIVE_PAGE_THRESHOLD}+ pages
+              </span>{' '}
+              submit karke Active work kar rahe hain.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+            <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2.5">
+              <div className="text-[11px] font-semibold text-white/85">Referrer Gmails</div>
+              <div className="text-lg font-extrabold font-mono tabular-nums">
+                {parentsWithRefsCount}
+              </div>
+            </div>
+            <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2.5">
+              <div className="text-[11px] font-semibold text-white/85">Total Joined Gmails</div>
+              <div className="text-lg font-extrabold font-mono tabular-nums">
+                {analytics.totalReferralsCount}
+              </div>
+            </div>
+            <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2.5">
+              <div className="text-[11px] font-semibold text-white/85">Active Today (50+)</div>
+              <div className="text-lg font-extrabold font-mono tabular-nums text-amber-200">
+                {activeDownlineTodayCount}
+              </div>
+            </div>
+            <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2.5">
+              <div className="text-[11px] font-semibold text-white/85">Affiliate Paid</div>
+              <div className="text-lg font-extrabold font-mono tabular-nums">
+                {formatINR(totalAffiliatePaid)}
+              </div>
+            </div>
+          </div>
         </div>
-        <SubTabBar
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <VioletSubTabBar
           tabs={[
-            { id: 'estimates', label: 'Weekly Estimates', count: approvedPlans.length },
-            { id: 'referrals', label: 'Direct Referrals', count: data.affiliateReferrals.length },
+            { id: 'tree', label: 'Gmail Referral Tree', count: analytics.totalReferralsCount },
+            { id: 'referrals', label: 'All Referrals', count: data.affiliateReferrals.length },
             { id: 'rates', label: 'Rates & History' },
           ]}
           active={subTab}
@@ -144,140 +209,245 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
         />
       </div>
 
-      {/* Sub-tab 1: Weekly Estimates */}
-      {subTab === 'estimates' ? (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Current Cycle Estimates ({getCurrentWeekKey()})
-              </h2>
+      {/* Sub-tab 1: Gmail-to-Gmail Referral Tree */}
+      {subTab === 'tree' ? (
+        <div className="space-y-4">
+          <div className="bg-white border-2 border-violet-100 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTreeFilter('WITH_REFS')}
+                className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-all ${
+                  treeFilter === 'WITH_REFS'
+                    ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white shadow-xs'
+                    : 'bg-violet-50 text-violet-800 hover:bg-violet-100'
+                }`}
+              >
+                With Referrals Only ({parentsWithRefsCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTreeFilter('ALL')}
+                className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-all ${
+                  treeFilter === 'ALL'
+                    ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white shadow-xs'
+                    : 'bg-violet-50 text-violet-800 hover:bg-violet-100'
+                }`}
+              >
+                All Gmails ({analytics.referralTree.length})
+              </button>
+            </div>
+            <div className="relative sm:w-80">
+              <Search className="w-4 h-4 text-violet-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={treeSearch}
+                onChange={(e) => setTreeSearch(e.target.value)}
+                placeholder="Search parent Gmail or joined child Gmail..."
+                className="w-full pl-9 pr-3 py-2 text-xs bg-violet-50/50 border border-violet-200 rounded-xl focus:outline-none focus:border-pink-500"
+              />
+            </div>
+          </div>
+
+          {filteredTree.length === 0 ? (
+            <div className="bg-white border-2 border-violet-100 rounded-2xl p-10 text-center space-y-2">
+              <Users className="w-8 h-8 text-violet-300 mx-auto" />
+              <div className="text-sm font-bold text-slate-800">
+                No matching Gmail referral network found
+              </div>
               <p className="text-xs text-slate-500">
-                Calculated live from each creator&apos;s currently active Facebook pages.
+                Switch to &ldquo;All Gmails&rdquo; or clear the search filter to view every account.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setAdminView('weekly-verification')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800 rounded-lg whitespace-nowrap"
-            >
-              Open 7th-Day Audit
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
-                  <th className="py-3 px-4">Creator</th>
-                  <th className="py-3 px-4">Plan</th>
-                  <th className="py-3 px-4 text-right">Active Pages</th>
-                  <th className="py-3 px-4 text-right">Est. Salary</th>
-                  <th className="py-3 px-4 text-right">Est. Affiliate</th>
-                  <th className="py-3 px-4">Cycle Status</th>
-                  <th className="py-3 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {approvedPlans.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-500">
-                      No active work plans yet.
-                    </td>
-                  </tr>
-                ) : (
-                  approvedPlans.map((pl) => {
-                    const currentWeek = getCurrentWeekKey();
-                    const u = data.users.find((x) => x.uid === pl.userId);
-                    const pages = data.facebookPages.filter(
-                      (pg) => pg.userId === pl.userId && pg.planPurchaseId === pl.id,
-                    );
-                    const activeCount = pages.filter(
-                      (pg) => pg.status === 'Work Active' || pg.status === 'Approved',
-                    ).length;
-                    const mRate =
-                      pl.planPages === 50
-                        ? settings.plan50MonthlySalary
-                        : pl.planPages === 100
-                          ? settings.plan100MonthlySalary
-                          : settings.plan150MonthlySalary;
-                    const cRate =
-                      pl.planPages === 50
-                        ? settings.plan50WeeklyCommission
-                        : pl.planPages === 100
-                          ? settings.plan100WeeklyCommission
-                          : settings.plan150WeeklyCommission;
-                    const estSal = calculateWeeklySalary(mRate, pl.planPages, activeCount);
-                    const estCom = u?.referredByUid
-                      ? calculateWeeklyCommission(cRate, pl.planPages, activeCount)
-                      : 0;
-                    const ver = data.weeklyVerifications.find(
-                      (v) => v.userId === pl.userId && v.weekKey === currentWeek,
-                    );
-                    return (
-                      <tr key={pl.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900">{pl.userName}</div>
-                          <div className="font-mono text-[11px] text-slate-500">{pl.userCode}</div>
-                        </td>
-                        <td className="py-3 px-4 font-mono">{pl.planPages} Pages</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
-                          {activeCount} / {pl.planPages}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-violet-700">
-                          {formatINR(estSal)}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700">
-                          {u?.referredByUid ? formatINR(estCom) : '—'}
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusText
-                            status={
-                              ver
-                                ? ver.status === 'approved'
-                                  ? 'Credited'
-                                  : ver.status === 'rejected'
-                                    ? 'Rejected'
-                                    : 'Requested'
-                                : 'Pending Day 7'
-                            }
-                          />
-                        </td>
-                        <td className="py-3 px-4 text-right">
+          ) : (
+            <div className="space-y-4">
+              {filteredTree.map((row) => {
+                const isCollapsed = Boolean(collapsedUids[row.referrer.uid]);
+                const hasChildren = row.children.length > 0;
+                return (
+                  <div
+                    key={row.referrer.uid}
+                    className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs"
+                  >
+                    {/* Parent Gmail Header */}
+                    <div className="px-5 py-4 bg-gradient-to-r from-violet-50 via-fuchsia-50/60 to-pink-50 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-violet-100">
+                      <div className="flex items-start sm:items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-600 to-pink-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-xs">
+                          {row.referrer.fullName.slice(0, 1).toUpperCase() || 'U'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-slate-900 break-all">
+                              <Mail className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                              {row.referrerEmail}
+                            </span>
+                            <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-white border border-violet-200 text-violet-700">
+                              Code: {row.referrer.referralCode}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-600 mt-0.5">
+                            {row.referrer.fullName} · ID{' '}
+                            <span className="font-mono">{row.referrer.userCode}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        <div className="bg-white border border-violet-200 rounded-xl px-3 py-1.5 text-center">
+                          <div className="text-[10px] font-bold text-violet-700">Gmails Joined</div>
+                          <div className="text-sm font-extrabold font-mono tabular-nums text-slate-900">
+                            {row.totalJoined}
+                          </div>
+                        </div>
+                        <div className="bg-white border border-pink-200 rounded-xl px-3 py-1.5 text-center">
+                          <div className="text-[10px] font-bold text-pink-600">Active (50+/day)</div>
+                          <div className="text-sm font-extrabold font-mono tabular-nums text-pink-600">
+                            {row.activeJoinedToday} / {row.totalJoined}
+                          </div>
+                        </div>
+                        <div className="bg-white border border-emerald-200 rounded-xl px-3 py-1.5 text-center">
+                          <div className="text-[10px] font-bold text-emerald-700">Affiliate Earned</div>
+                          <div className="text-sm font-extrabold font-mono tabular-nums text-emerald-700">
+                            {formatINR(row.totalCommissionEarned)}
+                          </div>
+                        </div>
+                        {hasChildren ? (
                           <button
                             type="button"
-                            onClick={() => setAdminView('weekly-verification')}
-                            className="px-3 py-1.5 text-xs font-semibold text-violet-700 bg-violet-50 hover:bg-violet-100 rounded-md"
+                            onClick={() => toggleCollapse(row.referrer.uid)}
+                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-violet-800 bg-white hover:bg-violet-100 border border-violet-200 rounded-xl"
                           >
-                            Audit
+                            {isCollapsed ? (
+                              <>
+                                Show Gmails <ChevronDown className="w-3.5 h-3.5" />
+                              </>
+                            ) : (
+                              <>
+                                Hide <ChevronUp className="w-3.5 h-3.5" />
+                              </>
+                            )}
                           </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Child Gmails Joined Under This Parent Gmail */}
+                    {hasChildren && !isCollapsed ? (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-violet-50/40 border-b border-violet-100 font-bold text-violet-900">
+                              <th className="py-2.5 px-4">Joined Child Gmail</th>
+                              <th className="py-2.5 px-4">Plan</th>
+                              <th className="py-2.5 px-4">Today Links (50+ = Active)</th>
+                              <th className="py-2.5 px-4 text-right">Total Links</th>
+                              <th className="py-2.5 px-4">Work Status</th>
+                              <th className="py-2.5 px-4 text-right">Affiliate Earned</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-violet-50">
+                            {row.children.map((child) => {
+                              const pct = Math.min(
+                                100,
+                                Math.round((child.todayLinks / DAILY_ACTIVE_PAGE_THRESHOLD) * 100),
+                              );
+                              return (
+                                <tr key={child.uid} className="hover:bg-pink-50/30">
+                                  <td className="py-3 px-4">
+                                    <div className="font-bold text-slate-900 break-all">
+                                      {child.email}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">
+                                      {child.fullName}{' '}
+                                      {child.userCode ? `· ${child.userCode}` : ''}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4 font-mono font-semibold text-violet-700 whitespace-nowrap">
+                                    {child.planPages ? `${child.planPages} Pages` : 'No Plan'}
+                                  </td>
+                                  <td className="py-3 px-4 min-w-[170px]">
+                                    <div className="flex items-center justify-between font-mono tabular-nums text-[11px] mb-1">
+                                      <span
+                                        className={`font-extrabold ${
+                                          child.isActiveToday ? 'text-pink-600' : 'text-slate-700'
+                                        }`}
+                                      >
+                                        {child.todayLinks} / {DAILY_ACTIVE_PAGE_THRESHOLD}
+                                      </span>
+                                      <span className="text-slate-400">{pct}%</span>
+                                    </div>
+                                    <div className="h-2 bg-violet-100 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          child.isActiveToday
+                                            ? 'bg-gradient-to-r from-violet-600 to-pink-500'
+                                            : 'bg-violet-400'
+                                        }`}
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-800">
+                                    {child.totalLinks}
+                                  </td>
+                                  <td className="py-3 px-4 whitespace-nowrap">
+                                    {child.isActiveToday ? (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-gradient-to-r from-violet-600 to-pink-600 text-white">
+                                        <Flame className="w-3 h-3" />
+                                        Active (50+)
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-600">
+                                        Below 50 Today
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-emerald-700 whitespace-nowrap">
+                                    {formatINR(child.totalCommissionEarned)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : !hasChildren ? (
+                      <div className="px-5 py-3 text-xs text-slate-400">
+                        Is Gmail ke neeche abhi koi referral Gmail join nahi hua hai.
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : null}
 
-      {/* Sub-tab 2: Direct Referrals */}
+      {/* Sub-tab 2: Flat Referral Status Table */}
       {subTab === 'referrals' ? (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-5 py-4 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-pink-50">
+            <h2 className="text-sm font-extrabold text-slate-900">
+              All Direct Referrals ({data.affiliateReferrals.length})
+            </h2>
+            <p className="text-xs text-violet-700 mt-0.5">
+              Update referral status or verify weekly commission payouts.
+            </p>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
-                  <th className="py-3 px-4">Referrer</th>
-                  <th className="py-3 px-4">Referred Creator</th>
+                <tr className="bg-violet-50/40 border-b border-violet-100 font-bold text-violet-900">
+                  <th className="py-3 px-4">Referrer Gmail</th>
+                  <th className="py-3 px-4">Joined Gmail</th>
                   <th className="py-3 px-4">Plan / Pages</th>
                   <th className="py-3 px-4 text-right">Last Week</th>
                   <th className="py-3 px-4 text-right">Total Earned</th>
                   <th className="py-3 px-4 text-right">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-violet-50">
                 {data.affiliateReferrals.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-slate-500">
@@ -285,45 +455,62 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
                     </td>
                   </tr>
                 ) : (
-                  data.affiliateReferrals.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 font-mono font-bold text-violet-700">
-                        {r.referrerCode}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">{r.referredName}</div>
-                        <div className="font-mono text-[11px] text-slate-500">{r.referredCode}</div>
-                      </td>
-                      <td className="py-3 px-4 font-mono">
-                        {r.referredPlanPages || 0} Plan · {r.activePagesCount || 0} Active
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums">
-                        {formatINR(r.lastWeekCommission || 0)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-700">
-                        {formatINR(r.totalCommissionEarned || 0)}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <select
-                          value={r.status}
-                          onChange={async (e) => {
-                            await adminUpdateReferralStatus(
-                              userProfile,
-                              r.id,
-                              e.target.value as 'pending' | 'active' | 'inactive' | 'flagged',
-                            );
-                            pushToast('success', 'Referral Updated', `Status set to ${e.target.value}.`);
-                          }}
-                          className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-md"
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="active">Active</option>
-                          <option value="inactive">Inactive</option>
-                          <option value="flagged">Flagged (Fraud)</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))
+                  data.affiliateReferrals.map((r) => {
+                    const parentUser = analytics.userMap.get(r.referrerUid);
+                    const childUser = analytics.userMap.get(r.referredUid);
+                    return (
+                      <tr key={r.id} className="hover:bg-pink-50/30">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-violet-800 break-all">
+                            {parentUser?.email || r.referrerCode}
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-500">
+                            {r.referrerCode}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900 break-all">
+                            {childUser?.email || r.referredCode}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {r.referredName} · {r.referredCode}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono">
+                          {r.referredPlanPages || 0} Plan · {r.activePagesCount || 0} Active
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums">
+                          {formatINR(r.lastWeekCommission || 0)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-emerald-700">
+                          {formatINR(r.totalCommissionEarned || 0)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <select
+                            value={r.status}
+                            onChange={async (e) => {
+                              await adminUpdateReferralStatus(
+                                userProfile,
+                                r.id,
+                                e.target.value as 'pending' | 'active' | 'inactive' | 'flagged',
+                              );
+                              pushToast(
+                                'success',
+                                'Referral Updated',
+                                `Status set to ${e.target.value}.`,
+                              );
+                            }}
+                            className="px-2.5 py-1.5 text-xs font-bold bg-white border border-violet-200 rounded-lg"
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                            <option value="flagged">Flagged (Fraud)</option>
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -336,11 +523,11 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
         <div className="space-y-6">
           <form
             onSubmit={handleSaveRates}
-            className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+            className="bg-white border-2 border-violet-100 rounded-2xl p-6 space-y-5 shadow-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">
+                <h2 className="text-sm font-extrabold text-slate-900">
                   Monthly Salary &amp; Weekly Affiliate Rates
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -350,7 +537,7 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg"
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:opacity-95 disabled:opacity-50 rounded-xl shadow-xs"
               >
                 <Save className="w-3.5 h-3.5" />
                 {saving ? 'Saving...' : 'Save Rates'}
@@ -359,99 +546,147 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
 
             <div className="grid md:grid-cols-2 gap-6">
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-slate-700">Monthly Salary (₹ / month)</div>
+                <div className="text-xs font-bold text-violet-800">Monthly Salary (₹ / month)</div>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">50 Pages</label>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      50 Pages
+                    </label>
                     <input
                       type="number"
                       min={0}
                       value={sal50}
                       onChange={(e) => setSal50(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">100 Pages</label>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      100 Pages
+                    </label>
                     <input
                       type="number"
                       min={0}
                       value={sal100}
                       onChange={(e) => setSal100(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">150 Pages</label>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      150 Pages
+                    </label>
                     <input
                       type="number"
                       min={0}
                       value={sal150}
                       onChange={(e) => setSal150(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                     />
                   </div>
                 </div>
               </div>
 
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-slate-700">
+                <div className="text-xs font-bold text-pink-700">
                   Weekly Affiliate Commission (₹ / week)
                 </div>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">50 Pages</label>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      50 Pages
+                    </label>
                     <input
                       type="number"
                       min={0}
                       value={com50}
                       onChange={(e) => setCom50(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-pink-200 rounded-xl"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">100 Pages</label>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      100 Pages
+                    </label>
                     <input
                       type="number"
                       min={0}
                       value={com100}
                       onChange={(e) => setCom100(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-pink-200 rounded-xl"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">150 Pages</label>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      150 Pages
+                    </label>
                     <input
                       type="number"
                       min={0}
                       value={com150}
                       onChange={(e) => setCom150(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-pink-200 rounded-xl"
                     />
                   </div>
                 </div>
               </div>
             </div>
+
+            <div className="pt-4 border-t border-violet-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-violet-900">
+                  Per-Link Amount (₹ per Facebook Link)
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Shown beside every link paste box &amp; submitted link (e.g. ₹1.50 or ₹2).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {[1.5, 2, 2.5, 3].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setPerLinkRateInput(String(preset))}
+                    className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border ${
+                      Number(perLinkRateInput) === preset
+                        ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
+                        : 'bg-violet-50 text-violet-800 border-violet-200'
+                    }`}
+                  >
+                    {formatINR(preset)}
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step="0.5"
+                  value={perLinkRateInput}
+                  onChange={(e) => setPerLinkRateInput(e.target.value)}
+                  className="w-24 px-3 py-1.5 text-xs font-mono font-extrabold border border-violet-200 rounded-xl"
+                />
+              </div>
+            </div>
           </form>
 
           <div className="grid lg:grid-cols-2 gap-6">
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200">
-                <h2 className="text-sm font-bold text-slate-900">
+            <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
+              <div className="px-5 py-3.5 border-b border-violet-100 bg-violet-50/50">
+                <h2 className="text-sm font-extrabold text-slate-900">
                   Salary History ({data.weeklySalaries.length})
                 </h2>
               </div>
               <div className="overflow-x-auto max-h-72 overflow-y-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
+                    <tr className="bg-violet-50/30 border-b border-violet-100 font-bold text-violet-900">
                       <th className="py-2.5 px-3">Week</th>
                       <th className="py-2.5 px-3">Creator</th>
                       <th className="py-2.5 px-3 text-right">Pages</th>
                       <th className="py-2.5 px-3 text-right">Credited</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-violet-50">
                     {data.weeklySalaries.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="py-8 text-center text-slate-500">
@@ -477,23 +712,23 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200">
-                <h2 className="text-sm font-bold text-slate-900">
+            <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
+              <div className="px-5 py-3.5 border-b border-violet-100 bg-pink-50/50">
+                <h2 className="text-sm font-extrabold text-slate-900">
                   Affiliate Commission History ({data.weeklyCommissions.length})
                 </h2>
               </div>
               <div className="overflow-x-auto max-h-72 overflow-y-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
+                    <tr className="bg-pink-50/30 border-b border-violet-100 font-bold text-violet-900">
                       <th className="py-2.5 px-3">Week</th>
                       <th className="py-2.5 px-3">From Referred</th>
                       <th className="py-2.5 px-3 text-right">Pages</th>
                       <th className="py-2.5 px-3 text-right">Credited</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-violet-50">
                     {data.weeklyCommissions.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="py-8 text-center text-slate-500">
@@ -527,15 +762,16 @@ export function AdminSalaryAffiliateTab({ data }: { data: AdminDataset }) {
   );
 }
 
-// ==================== 6. WALLET, BANK/UPI & WITHDRAWALS (3 FOCUSED SUB-TABS) ====================
+// ==================== 2. PAYMENTS, WITHDRAWALS, AUDIT & WALLETS ====================
 export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
   const { userProfile, pushToast } = useApp();
-  const [subTab, setSubTab] = useState<'withdrawals' | 'wallets' | 'ledger'>('withdrawals');
+  const [subTab, setSubTab] = useState<'training' | 'withdrawals' | 'audit' | 'wallets'>('training');
   const [wdFilter, setWdFilter] = useState<'OPEN' | 'PAID' | 'REJECTED' | 'ALL'>('OPEN');
   const [walletSearch, setWalletSearch] = useState('');
+  const [showLedger, setShowLedger] = useState(false);
 
   const [utrInputs, setUtrInputs] = useState<Record<string, string>>({});
-  const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
+  const [noteInputs] = useState<Record<string, string>>({});
   const [statusSelections, setStatusSelections] = useState<Record<string, WithdrawalStatus>>({});
 
   // Manual wallet adjustment form
@@ -548,23 +784,6 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
   // Transaction history filter
   const [txnFilter, setTxnFilter] = useState<'ALL' | WalletTransactionType>('ALL');
 
-  if (!userProfile) return null;
-
-  const walletMap = new Map(data.wallets.map((w) => [w.userId, w]));
-  const methodMap = new Map(data.paymentMethods.map((m) => [m.userId, m]));
-  const userMap = new Map(data.users.map((u) => [u.uid, u]));
-
-  const openWithdrawalsCount = data.withdrawalRequests.filter(
-    (w) => w.status !== 'Paid' && w.status !== 'Rejected',
-  ).length;
-
-  const filteredWithdrawals = data.withdrawalRequests.filter((w) => {
-    if (wdFilter === 'OPEN') return w.status !== 'Paid' && w.status !== 'Rejected';
-    if (wdFilter === 'PAID') return w.status === 'Paid';
-    if (wdFilter === 'REJECTED') return w.status === 'Rejected';
-    return true;
-  });
-
   const filteredUsers = useMemo(() => {
     if (!walletSearch.trim()) return data.users;
     const q = walletSearch.toLowerCase();
@@ -575,6 +794,25 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
         u.email.toLowerCase().includes(q),
     );
   }, [data.users, walletSearch]);
+
+  if (!userProfile) return null;
+
+  const walletMap = new Map(data.wallets.map((w) => [w.userId, w]));
+  const methodMap = new Map(data.paymentMethods.map((m) => [m.userId, m]));
+  const userMap = new Map(data.users.map((u) => [u.uid, u]));
+
+  const pendingTrainingCount = data.trainingPurchases.filter((t) => t.status === 'pending').length;
+  const openWithdrawalsCount = data.withdrawalRequests.filter(
+    (w) => w.status !== 'Paid' && w.status !== 'Rejected',
+  ).length;
+  const pendingAuditCount = data.weeklyVerifications.filter((v) => v.status === 'requested').length;
+
+  const filteredWithdrawals = data.withdrawalRequests.filter((w) => {
+    if (wdFilter === 'OPEN') return w.status !== 'Paid' && w.status !== 'Rejected';
+    if (wdFilter === 'PAID') return w.status === 'Paid';
+    if (wdFilter === 'REJECTED') return w.status === 'Rejected';
+    return true;
+  });
 
   const filteredTransactions =
     txnFilter === 'ALL'
@@ -605,31 +843,53 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Withdrawals &amp; Wallets
-          </h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Process bank/UPI payout requests, view user balances, or review the payment ledger.
-          </p>
+      <div className="bg-gradient-to-r from-violet-700 via-fuchsia-600 to-pink-600 rounded-2xl p-5 sm:p-6 text-white shadow-md">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+              Payments, Withdrawals &amp; Wallets
+            </h1>
+            <p className="text-xs sm:text-sm text-white/90 mt-1">
+              Approve user UPI payments (UTR), send Bank/UPI withdrawals, run 7th-day audits, and
+              manage creator wallets.
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2 text-center">
+              <div className="text-[10px] font-semibold text-white/85">UTR Pending</div>
+              <div className="text-base font-extrabold font-mono tabular-nums">
+                {pendingTrainingCount}
+              </div>
+            </div>
+            <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2 text-center">
+              <div className="text-[10px] font-semibold text-white/85">Open Withdrawals</div>
+              <div className="text-base font-extrabold font-mono tabular-nums">
+                {openWithdrawalsCount}
+              </div>
+            </div>
+          </div>
         </div>
-        <SubTabBar
-          tabs={[
-            { id: 'withdrawals', label: 'Withdrawal Requests', count: openWithdrawalsCount },
-            { id: 'wallets', label: 'User Wallets & Bank' },
-            { id: 'ledger', label: 'Transaction Ledger' },
-          ]}
-          active={subTab}
-          onChange={setSubTab}
-        />
       </div>
 
-      {/* Sub-tab 1: Withdrawal Requests */}
+      <VioletSubTabBar
+        tabs={[
+          { id: 'training', label: 'Training Payments (UTR)', count: pendingTrainingCount },
+          { id: 'withdrawals', label: 'Withdrawals (Bank/UPI)', count: openWithdrawalsCount },
+          { id: 'audit', label: '7th-Day Audit', count: pendingAuditCount },
+          { id: 'wallets', label: 'Wallets & Ledger' },
+        ]}
+        active={subTab}
+        onChange={setSubTab}
+      />
+
+      {/* Sub-tab 1: Training Payments (UTR) */}
+      {subTab === 'training' ? <AdminTrainingPaymentsSection data={data} /> : null}
+
+      {/* Sub-tab 2: Withdrawal Requests */}
       {subTab === 'withdrawals' ? (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5">
+        <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-5 py-4 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-pink-50 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
                   { id: 'OPEN', label: `Open (${openWithdrawalsCount})` },
@@ -642,10 +902,10 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                   key={f.id}
                   type="button"
                   onClick={() => setWdFilter(f.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
                     wdFilter === f.id
-                      ? 'bg-violet-50 text-violet-800'
-                      : 'text-slate-600 hover:bg-slate-100'
+                      ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white shadow-xs'
+                      : 'bg-white text-violet-800 hover:bg-violet-100 border border-violet-200'
                   }`}
                 >
                   {f.label}
@@ -654,7 +914,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
             </div>
           </div>
 
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-violet-100">
             {filteredWithdrawals.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-500">
                 {wdFilter === 'OPEN'
@@ -663,6 +923,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
               </div>
             ) : (
               filteredWithdrawals.map((w) => {
+                const u = userMap.get(w.userId);
                 const finalized = w.status === 'Paid' || w.status === 'Rejected';
                 const chosenStatus = statusSelections[w.id] || w.status;
                 const copyText =
@@ -671,13 +932,22 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                     : w.upiId || '';
 
                 return (
-                  <div key={w.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/50">
+                  <div
+                    key={w.id}
+                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-pink-50/30"
+                  >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-mono font-bold text-slate-900">{w.requestCode}</span>
+                        <span className="font-mono font-extrabold text-violet-800">
+                          {w.requestCode}
+                        </span>
                         <span className="text-slate-300">·</span>
-                        <span className="font-semibold text-slate-900">{w.userName}</span>
-                        <span className="font-mono text-slate-500">({w.userCode})</span>
+                        <span className="font-bold text-slate-900">{w.userName}</span>
+                        {u?.email ? (
+                          <span className="font-mono text-[11px] text-violet-700 bg-violet-50 px-2 py-0.5 rounded-md border border-violet-200">
+                            {u.email}
+                          </span>
+                        ) : null}
                         <span className="text-slate-300">·</span>
                         <StatusText status={w.status} />
                       </div>
@@ -685,10 +955,11 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                         {w.methodType === 'bank' ? (
                           <span className="font-mono">
-                            {w.accountHolderName} · {w.bankName} · A/C {w.accountNumber} ({w.ifscCode})
+                            {w.accountHolderName} · {w.bankName} · A/C {w.accountNumber} (
+                            {w.ifscCode})
                           </span>
                         ) : (
-                          <span className="font-mono text-violet-700 font-semibold">
+                          <span className="font-mono text-pink-700 font-bold">
                             UPI: {w.upiId} ({w.accountHolderName})
                           </span>
                         )}
@@ -696,7 +967,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                           <button
                             type="button"
                             onClick={() => copyPayoutInfo(copyText)}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-violet-700"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 hover:text-pink-600"
                             title="Copy payout details"
                           >
                             <Copy className="w-3 h-3" />
@@ -713,12 +984,12 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                     </div>
 
                     <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
-                      <div className="text-xl font-bold font-mono tabular-nums text-slate-900 sm:mr-2">
+                      <div className="text-xl font-extrabold font-mono tabular-nums text-violet-900 sm:mr-2">
                         {formatINR(w.amount)}
                       </div>
 
                       {finalized ? (
-                        <div className="text-xs text-slate-500">Completed</div>
+                        <div className="text-xs font-semibold text-slate-500">Completed</div>
                       ) : (
                         <div className="flex flex-wrap items-center gap-2">
                           <input
@@ -728,7 +999,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                               setUtrInputs((prev) => ({ ...prev, [w.id]: e.target.value }))
                             }
                             placeholder="Bank / UPI UTR"
-                            className="px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md w-36"
+                            className="px-2.5 py-1.5 text-xs font-mono bg-white border border-violet-200 rounded-lg w-36"
                           />
                           <button
                             type="button"
@@ -742,7 +1013,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                               );
                               pushToast('success', 'Marked Paid', `${w.requestCode} completed.`);
                             }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
                           >
                             <Check className="w-3.5 h-3.5" />
                             Mark Paid
@@ -755,7 +1026,9 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                                 w,
                                 'Rejected',
                                 utrInputs[w.id] ?? w.utrReference ?? '',
-                                noteInputs[w.id] ?? w.adminNote ?? 'Rejected — refunded to wallet',
+                                noteInputs[w.id] ??
+                                  w.adminNote ??
+                                  'Rejected — refunded to wallet',
                               );
                               pushToast(
                                 'info',
@@ -763,7 +1036,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                                 `${formatINR(w.amount)} refunded to wallet.`,
                               );
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg whitespace-nowrap"
                           >
                             <X className="w-3.5 h-3.5" />
                             Reject
@@ -782,7 +1055,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                               );
                               pushToast('success', `Status → ${nextSt}`, `${w.requestCode} updated.`);
                             }}
-                            className="px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-md text-slate-600"
+                            className="px-2 py-1.5 text-xs bg-white border border-violet-200 rounded-lg text-slate-700"
                             title="Change workflow stage"
                           >
                             {WITHDRAWAL_STATUSES.map((st) => (
@@ -802,227 +1075,262 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
         </div>
       ) : null}
 
-      {/* Sub-tab 2: User Wallets & Manual Adjustment */}
+      {/* Sub-tab 3: 7th-Day Audit */}
+      {subTab === 'audit' ? <AdminWeeklyVerificationTab data={data} /> : null}
+
+      {/* Sub-tab 4: User Wallets, Manual Adjustment & Ledger */}
       {subTab === 'wallets' ? (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="text-sm font-bold text-slate-900">
-                User Wallets &amp; Bank / UPI ({filteredUsers.length})
-              </h2>
-              <div className="relative sm:w-60">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={walletSearch}
-                  onChange={(e) => setWalletSearch(e.target.value)}
-                  placeholder="Search user..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-                />
+        <div className="space-y-6">
+          <div className="grid lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
+              <div className="px-5 py-4 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-pink-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-violet-700" />
+                  User Wallets &amp; Bank / UPI ({filteredUsers.length})
+                </h2>
+                <div className="relative sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-violet-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={walletSearch}
+                    onChange={(e) => setWalletSearch(e.target.value)}
+                    placeholder="Search Gmail or name..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-violet-200 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-violet-50/40 border-b border-violet-100 font-bold text-violet-900">
+                      <th className="py-3 px-4">Gmail / User</th>
+                      <th className="py-3 px-4 text-right">Available</th>
+                      <th className="py-3 px-4 text-right">Withdrawn</th>
+                      <th className="py-3 px-4">Saved Bank / UPI</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-violet-50">
+                    {filteredUsers.map((u) => {
+                      const w = walletMap.get(u.uid);
+                      const pm = methodMap.get(u.uid);
+                      return (
+                        <tr key={u.uid} className="hover:bg-pink-50/30">
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-slate-900 break-all">{u.email}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {u.fullName} · <span className="font-mono">{u.userCode}</span>
+                            </div>
+                            {u.assignedPageName ? (
+                              <div className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200">
+                                Assigned: {u.assignedPageName}
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-violet-700">
+                            {formatINR(w?.availableBalance || 0)}
+                            {(w?.reservedBalance || 0) > 0 ? (
+                              <div className="text-[10px] font-normal text-amber-700">
+                                +{formatINR(w?.reservedBalance || 0)} reserved
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                            {formatINR(w?.totalWithdrawn || 0)}
+                          </td>
+                          <td className="py-3 px-4 text-[11px] text-slate-600">
+                            {pm?.upiId ? <div className="font-mono">UPI: {pm.upiId}</div> : null}
+                            {pm?.accountNumber ? (
+                              <div className="font-mono">
+                                {pm.bankName} · {pm.accountNumber} ({pm.ifscCode})
+                              </div>
+                            ) : null}
+                            {!pm?.upiId && !pm?.accountNumber ? (
+                              <span className="text-slate-400">Not added</span>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
-            <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
-                    <th className="py-3 px-4">Creator</th>
-                    <th className="py-3 px-4 text-right">Available</th>
-                    <th className="py-3 px-4 text-right">Withdrawn</th>
-                    <th className="py-3 px-4">Saved Bank / UPI</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredUsers.map((u) => {
-                    const w = walletMap.get(u.uid);
-                    const pm = methodMap.get(u.uid);
-                    return (
-                      <tr key={u.uid} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900">{u.fullName}</div>
-                          <div className="font-mono text-[11px] text-slate-500">{u.userCode}</div>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-violet-700">
-                          {formatINR(w?.availableBalance || 0)}
-                          {(w?.reservedBalance || 0) > 0 ? (
-                            <div className="text-[10px] font-normal text-amber-700">
-                              +{formatINR(w?.reservedBalance || 0)} reserved
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                          {formatINR(w?.totalWithdrawn || 0)}
-                        </td>
-                        <td className="py-3 px-4 text-[11px] text-slate-600">
-                          {pm?.upiId ? <div className="font-mono">UPI: {pm.upiId}</div> : null}
-                          {pm?.accountNumber ? (
-                            <div className="font-mono">
-                              {pm.bankName} · {pm.accountNumber} ({pm.ifscCode})
-                            </div>
-                          ) : null}
-                          {!pm?.upiId && !pm?.accountNumber ? (
-                            <span className="text-slate-400">Not added</span>
-                          ) : null}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
 
-          <form
-            onSubmit={handleAdjust}
-            className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-          >
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Manual Wallet Adjustment</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Credit a bonus or debit a correction directly to any creator&apos;s wallet.
-              </p>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Creator</label>
-              <select
-                required
-                value={adjUserId}
-                onChange={(e) => setAdjUserId(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
-              >
-                <option value="">-- Select creator --</option>
-                {data.users.map((u) => (
-                  <option key={u.uid} value={u.uid}>
-                    {u.userCode} — {u.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+            <form
+              onSubmit={handleAdjust}
+              className="lg:col-span-4 bg-white border-2 border-violet-100 rounded-2xl p-5 space-y-4 shadow-xs"
+            >
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Action</label>
+                <h2 className="text-sm font-extrabold text-slate-900">Manual Wallet Adjustment</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Credit a bonus or debit a correction directly to any user&apos;s wallet.
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">User (Gmail)</label>
                 <select
-                  value={adjDir}
-                  onChange={(e) => setAdjDir(e.target.value as 'credit' | 'debit')}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                  required
+                  value={adjUserId}
+                  onChange={(e) => setAdjUserId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-white border border-violet-200 rounded-xl"
                 >
-                  <option value="credit">Credit (+)</option>
-                  <option value="debit">Debit (-)</option>
+                  <option value="">-- Select user --</option>
+                  {data.users.map((u) => (
+                    <option key={u.uid} value={u.uid}>
+                      {u.email} ({u.fullName})
+                    </option>
+                  ))}
                 </select>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Action</label>
+                  <select
+                    value={adjDir}
+                    onChange={(e) => setAdjDir(e.target.value as 'credit' | 'debit')}
+                    className="w-full px-3 py-2 text-xs bg-white border border-violet-200 rounded-xl"
+                  >
+                    <option value="credit">Credit (+)</option>
+                    <option value="debit">Debit (-)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount (₹)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    step="0.01"
+                    required
+                    value={adjAmount}
+                    onChange={(e) => setAdjAmount(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono border border-violet-200 rounded-xl"
+                  />
+                </div>
+              </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Amount (₹)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Reason</label>
                 <input
-                  type="number"
-                  min={1}
-                  step="0.01"
+                  type="text"
                   required
-                  value={adjAmount}
-                  onChange={(e) => setAdjAmount(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                  value={adjDesc}
+                  onChange={(e) => setAdjDesc(e.target.value)}
+                  placeholder="Bonus / correction / manual payout"
+                  className="w-full px-3 py-2 text-xs border border-violet-200 rounded-xl"
                 />
               </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Reason</label>
-              <input
-                type="text"
-                required
-                value={adjDesc}
-                onChange={(e) => setAdjDesc(e.target.value)}
-                placeholder="Bonus / correction / manual payout"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={adjusting}
-              className="w-full py-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg"
-            >
-              {adjusting ? 'Applying...' : 'Apply Adjustment'}
-            </button>
-          </form>
-        </div>
-      ) : null}
-
-      {/* Sub-tab 3: Transaction Ledger */}
-      {subTab === 'ledger' ? (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-bold text-slate-900">
-              All Wallet Transactions ({filteredTransactions.length})
-            </h2>
-            <select
-              value={txnFilter}
-              onChange={(e) => setTxnFilter(e.target.value as 'ALL' | WalletTransactionType)}
-              className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
-            >
-              <option value="ALL">All Types</option>
-              <option value="Weekly Salary Credit">Weekly Salary Credit</option>
-              <option value="Monthly Salary">Monthly Salary</option>
-              <option value="Affiliate Commission">Affiliate Commission</option>
-              <option value="Withdrawal">Withdrawal</option>
-              <option value="Refund">Refund</option>
-              <option value="Admin Adjustment">Admin Adjustment</option>
-            </select>
+              <button
+                type="submit"
+                disabled={adjusting}
+                className="w-full py-2.5 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:opacity-95 disabled:opacity-50 rounded-xl shadow-xs"
+              >
+                {adjusting ? 'Applying...' : 'Apply Adjustment'}
+              </button>
+            </form>
           </div>
-          <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
-                  <th className="py-3 px-4">Date &amp; ID</th>
-                  <th className="py-3 px-4">Creator</th>
-                  <th className="py-3 px-4">Type &amp; Note</th>
-                  <th className="py-3 px-4 text-right">Amount</th>
-                  <th className="py-3 px-4">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredTransactions.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-500">
-                      No transactions found.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredTransactions.slice(0, 100).map((t) => {
-                    const u = userMap.get(t.userId);
-                    return (
-                      <tr key={t.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <div className="font-mono font-semibold text-slate-900">{t.txnCode}</div>
-                          <div className="text-[11px] text-slate-400">
-                            {formatTimestamp(t.createdAt)}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900">
-                            {u?.fullName || 'Creator'}
-                          </div>
-                          <div className="font-mono text-[11px] text-slate-500">
-                            {u?.userCode || t.userId.slice(0, 8)}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 max-w-md">
-                          <div className="font-semibold text-slate-800">{t.type}</div>
-                          <div className="text-slate-500 truncate">{t.description}</div>
-                        </td>
-                        <td
-                          className={`py-3 px-4 text-right font-mono tabular-nums font-bold ${
-                            t.direction === 'credit' ? 'text-emerald-700' : 'text-rose-700'
-                          }`}
-                        >
-                          {t.direction === 'credit' ? '+' : '-'}
-                          {formatINR(t.amount)}
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusText status={t.status} />
+
+          {/* Transaction Ledger Toggleable Panel */}
+          <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-pink-50 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Wallet Transaction Ledger ({filteredTransactions.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Full audit trail of salary credits, affiliate commissions, and withdrawals.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {showLedger ? (
+                  <select
+                    value={txnFilter}
+                    onChange={(e) => setTxnFilter(e.target.value as 'ALL' | WalletTransactionType)}
+                    className="px-3 py-1.5 text-xs bg-white border border-violet-200 rounded-xl"
+                  >
+                    <option value="ALL">All Types</option>
+                    <option value="Weekly Salary Credit">Weekly Salary Credit</option>
+                    <option value="Monthly Salary">Monthly Salary</option>
+                    <option value="Affiliate Commission">Affiliate Commission</option>
+                    <option value="Withdrawal">Withdrawal</option>
+                    <option value="Refund">Refund</option>
+                    <option value="Admin Adjustment">Admin Adjustment</option>
+                  </select>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setShowLedger((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-violet-800 bg-white hover:bg-violet-100 border border-violet-200 rounded-xl"
+                >
+                  {showLedger ? 'Hide Ledger' : 'Show Ledger'}
+                  {showLedger ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {showLedger ? (
+              <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-violet-50/40 border-b border-violet-100 font-bold text-violet-900">
+                      <th className="py-3 px-4">Date &amp; ID</th>
+                      <th className="py-3 px-4">Gmail / User</th>
+                      <th className="py-3 px-4">Type &amp; Note</th>
+                      <th className="py-3 px-4 text-right">Amount</th>
+                      <th className="py-3 px-4">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-violet-50">
+                    {filteredTransactions.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center text-slate-500">
+                          No transactions found.
                         </td>
                       </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                    ) : (
+                      filteredTransactions.slice(0, 100).map((t) => {
+                        const u = userMap.get(t.userId);
+                        return (
+                          <tr key={t.id} className="hover:bg-pink-50/30">
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <div className="font-mono font-bold text-slate-900">{t.txnCode}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {formatTimestamp(t.createdAt)}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-bold text-slate-900">
+                                {u?.email || u?.fullName || 'Creator'}
+                              </div>
+                              <div className="font-mono text-[11px] text-slate-500">
+                                {u?.userCode || t.userId.slice(0, 8)}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 max-w-md">
+                              <div className="font-semibold text-slate-800">{t.type}</div>
+                              <div className="text-slate-500 truncate">{t.description}</div>
+                            </td>
+                            <td
+                              className={`py-3 px-4 text-right font-mono tabular-nums font-extrabold ${
+                                t.direction === 'credit' ? 'text-emerald-700' : 'text-rose-700'
+                              }`}
+                            >
+                              {t.direction === 'credit' ? '+' : '-'}
+                              {formatINR(t.amount)}
+                            </td>
+                            <td className="py-3 px-4">
+                              <StatusText status={t.status} />
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1030,10 +1338,10 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
   );
 }
 
-// ==================== 7. SETTINGS & UPI QR CODE (3 CLEAN SUB-TABS) ====================
-export function AdminSettingsTab() {
+// ==================== 3. SETTINGS, UPI QR CODE, TRAINING VIDEOS & SUPPORT ====================
+export function AdminSettingsTab({ data }: { data: AdminDataset }) {
   const { userProfile, settings, pushToast } = useApp();
-  const [subTab, setSubTab] = useState<'qr' | 'pricing' | 'rules'>('qr');
+  const [subTab, setSubTab] = useState<'qr' | 'videos' | 'pricing' | 'support'>('qr');
   const [draft, setDraft] = useState<AdminSettings>(settings);
   const [saving, setSaving] = useState(false);
 
@@ -1042,6 +1350,8 @@ export function AdminSettingsTab() {
   }, [settings]);
 
   if (!userProfile) return null;
+
+  const openTicketsCount = data.supportTickets.filter((t) => t.status === 'Open').length;
 
   const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1067,8 +1377,8 @@ export function AdminSettingsTab() {
     }
   };
 
-  const handleSaveAll = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveAll = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setSaving(true);
     try {
       await adminSaveSettings(userProfile, draft);
@@ -1084,32 +1394,38 @@ export function AdminSettingsTab() {
     setDraft((prev) => ({ ...prev, [key]: Math.max(0, Number(val) || 0) }));
   };
 
+  const showTopSave = subTab === 'qr' || subTab === 'pricing';
+
   return (
-    <form onSubmit={handleSaveAll} className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6">
+      <div className="bg-gradient-to-r from-violet-700 via-fuchsia-600 to-pink-600 rounded-2xl p-5 sm:p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Settings &amp; QR Code
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+            Settings, QR Code &amp; Training Videos
           </h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Update your receiving UPI QR, plan pricing, salary rates, and payout schedule.
+          <p className="text-xs sm:text-sm text-white/90 mt-1">
+            Manage your UPI QR code, training videos, 50/100/150 plan rates, and support replies.
           </p>
         </div>
-        <button
-          type="submit"
-          disabled={saving}
-          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg whitespace-nowrap self-start sm:self-auto"
-        >
-          <Save className="w-4 h-4" />
-          {saving ? 'Saving...' : 'Save Changes'}
-        </button>
+        {showTopSave ? (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => handleSaveAll()}
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-extrabold text-violet-900 bg-white hover:bg-violet-50 disabled:opacity-50 rounded-xl shadow-sm whitespace-nowrap self-start sm:self-auto"
+          >
+            <Save className="w-4 h-4 text-pink-600" />
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+        ) : null}
       </div>
 
-      <SubTabBar
+      <VioletSubTabBar
         tabs={[
-          { id: 'qr', label: 'Payment QR & UPI' },
-          { id: 'pricing', label: 'Prices, Salary & Commission' },
-          { id: 'rules', label: 'Payout Rules & Guidelines' },
+          { id: 'qr', label: 'UPI QR Code' },
+          { id: 'videos', label: 'Training Price & Videos' },
+          { id: 'pricing', label: '50/100/150 Rates & Rules' },
+          { id: 'support', label: 'Support Tickets', count: openTicketsCount },
         ]}
         active={subTab}
         onChange={setSubTab}
@@ -1117,25 +1433,38 @@ export function AdminSettingsTab() {
 
       {/* Sub-tab 1: Payment QR & UPI */}
       {subTab === 'qr' ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <QrCode className="w-4 h-4 text-violet-700" />
-            <span>Receiving UPI QR Code</span>
+        <form
+          onSubmit={handleSaveAll}
+          className="bg-white border-2 border-violet-100 rounded-2xl p-6 space-y-5 shadow-xs"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+              <QrCode className="w-4 h-4 text-violet-700" />
+              <span>Receiving UPI QR Code</span>
+            </div>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:opacity-95 disabled:opacity-50 rounded-xl"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {saving ? 'Saving...' : 'Save QR'}
+            </button>
           </div>
           <div className="grid lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-4 flex flex-col items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-5">
+            <div className="lg:col-span-4 flex flex-col items-center gap-3 bg-gradient-to-b from-violet-50 to-pink-50 border border-violet-200 rounded-2xl p-5">
               {draft.paymentQrImageUrl ? (
                 <img
                   src={draft.paymentQrImageUrl}
                   alt="Custom Admin UPI QR Code"
                   referrerPolicy="no-referrer"
-                  className="w-48 h-48 object-contain bg-white rounded-lg border border-slate-200 p-2"
+                  className="w-48 h-48 object-contain bg-white rounded-xl border border-violet-200 p-2"
                 />
               ) : (
                 <DefaultPaymentQrSvg className="w-48 h-48" />
               )}
               <div className="flex flex-wrap items-center justify-center gap-3">
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800 rounded-lg cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:opacity-95 rounded-xl cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   Upload QR
                   <input type="file" accept="image/*" onChange={handleQrUpload} className="hidden" />
@@ -1144,7 +1473,7 @@ export function AdminSettingsTab() {
                   <button
                     type="button"
                     onClick={() => setDraft((p) => ({ ...p, paymentQrImageUrl: '' }))}
-                    className="text-xs font-medium text-slate-600 hover:text-rose-700 underline"
+                    className="text-xs font-bold text-slate-600 hover:text-rose-700 underline"
                   >
                     Reset
                   </button>
@@ -1155,19 +1484,17 @@ export function AdminSettingsTab() {
             <div className="lg:col-span-8 space-y-4">
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    UPI ID
-                  </label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">UPI ID</label>
                   <input
                     type="text"
                     value={draft.paymentUpiId}
                     onChange={(e) => setDraft((p) => ({ ...p, paymentUpiId: e.target.value }))}
                     placeholder="yourbusiness@okaxis"
-                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-violet-200 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
                     Merchant / Payee Name
                   </label>
                   <input
@@ -1176,58 +1503,115 @@ export function AdminSettingsTab() {
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, paymentMerchantName: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs bg-white border border-violet-200 rounded-xl"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
                   Instructions Shown Under QR Code
                 </label>
                 <textarea
                   rows={4}
                   value={draft.paymentInstructions}
                   onChange={(e) => setDraft((p) => ({ ...p, paymentInstructions: e.target.value }))}
-                  className="w-full p-3 text-xs bg-white border border-slate-300 rounded-lg"
+                  className="w-full p-3 text-xs bg-white border border-violet-200 rounded-xl"
                 />
               </div>
             </div>
           </div>
-        </div>
+        </form>
       ) : null}
 
-      {/* Sub-tab 2: Prices, Salary & Commission */}
+      {/* Sub-tab 2: Training Price & Videos */}
+      {subTab === 'videos' ? <AdminTrainingEditorSection /> : null}
+
+      {/* Sub-tab 3: 50/100/150 Plan Rates & Rules */}
       {subTab === 'pricing' ? (
-        <div className="space-y-6">
-          {/* Clean 3-Plan Matrix Table */}
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200">
-              <h2 className="text-sm font-bold text-slate-900">Work Plan Rates</h2>
+        <form onSubmit={handleSaveAll} className="space-y-6">
+          {/* Per-Link Amount Card */}
+          <div className="bg-white border-2 border-violet-100 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Per-Link Amount (₹ per Facebook Link)
+              </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Set Plan Fee (₹0 for free plans), Monthly Salary, and Weekly Affiliate Commission in
-                one clean table.
+                Har Facebook link paste box aur submitted link ke samne yehi amount (e.g. ₹1.50 ya
+                ₹2) aur Pending / Approved status dikhega.
               </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {[1.5, 2, 2.5, 3].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setDraft((p) => ({ ...p, perLinkAmount: preset }))}
+                  className={`px-3 py-1.5 text-xs font-mono font-bold rounded-xl border transition-colors ${
+                    getPerLinkAmount(draft) === preset
+                      ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
+                      : 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
+                  }`}
+                >
+                  {formatINR(preset)}
+                </button>
+              ))}
+              <input
+                type="number"
+                min={0}
+                max={10000}
+                step="0.5"
+                value={draft.perLinkAmount ?? 1.5}
+                onChange={(e) =>
+                  setDraft((p) => ({
+                    ...p,
+                    perLinkAmount: Math.max(0, Math.min(10000, round2(Number(e.target.value) || 0))),
+                  }))
+                }
+                className="w-28 px-3 py-1.5 text-xs font-mono font-extrabold border-2 border-violet-200 rounded-xl"
+              />
+            </div>
+          </div>
+
+          <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-pink-50 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  50 / 100 / 150 Page Management Rates
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure Plan Fee (₹0 for free plans), Monthly Salary, and Weekly Affiliate
+                  Commission.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:opacity-95 disabled:opacity-50 rounded-xl"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Saving...' : 'Save All'}
+              </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
+                  <tr className="bg-violet-50/40 border-b border-violet-100 font-bold text-violet-900">
                     <th className="py-3 px-4">Work Plan</th>
                     <th className="py-3 px-4">Plan Fee (₹)</th>
                     <th className="py-3 px-4">Monthly Salary (₹)</th>
                     <th className="py-3 px-4">Weekly Affiliate Comm. (₹)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-violet-50">
                   <tr>
-                    <td className="py-3 px-4 font-bold text-slate-900">50 Pages Plan</td>
+                    <td className="py-3 px-4 font-extrabold text-violet-900">50 Pages Plan</td>
                     <td className="py-3 px-4">
                       <input
                         type="number"
                         min={0}
                         value={draft.plan50Price}
                         onChange={(e) => setNum('plan50Price', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                     <td className="py-3 px-4">
@@ -1236,7 +1620,7 @@ export function AdminSettingsTab() {
                         min={0}
                         value={draft.plan50MonthlySalary}
                         onChange={(e) => setNum('plan50MonthlySalary', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                     <td className="py-3 px-4">
@@ -1245,19 +1629,19 @@ export function AdminSettingsTab() {
                         min={0}
                         value={draft.plan50WeeklyCommission}
                         onChange={(e) => setNum('plan50WeeklyCommission', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                   </tr>
                   <tr>
-                    <td className="py-3 px-4 font-bold text-slate-900">100 Pages Plan</td>
+                    <td className="py-3 px-4 font-extrabold text-fuchsia-800">100 Pages Plan</td>
                     <td className="py-3 px-4">
                       <input
                         type="number"
                         min={0}
                         value={draft.plan100Price}
                         onChange={(e) => setNum('plan100Price', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                     <td className="py-3 px-4">
@@ -1266,7 +1650,7 @@ export function AdminSettingsTab() {
                         min={0}
                         value={draft.plan100MonthlySalary}
                         onChange={(e) => setNum('plan100MonthlySalary', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                     <td className="py-3 px-4">
@@ -1275,19 +1659,19 @@ export function AdminSettingsTab() {
                         min={0}
                         value={draft.plan100WeeklyCommission}
                         onChange={(e) => setNum('plan100WeeklyCommission', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                   </tr>
                   <tr>
-                    <td className="py-3 px-4 font-bold text-slate-900">150 Pages Plan</td>
+                    <td className="py-3 px-4 font-extrabold text-pink-700">150 Pages Plan</td>
                     <td className="py-3 px-4">
                       <input
                         type="number"
                         min={0}
                         value={draft.plan150Price}
                         onChange={(e) => setNum('plan150Price', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                     <td className="py-3 px-4">
@@ -1296,7 +1680,7 @@ export function AdminSettingsTab() {
                         min={0}
                         value={draft.plan150MonthlySalary}
                         onChange={(e) => setNum('plan150MonthlySalary', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                     <td className="py-3 px-4">
@@ -1305,7 +1689,7 @@ export function AdminSettingsTab() {
                         min={0}
                         value={draft.plan150WeeklyCommission}
                         onChange={(e) => setNum('plan150WeeklyCommission', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
                   </tr>
@@ -1314,12 +1698,12 @@ export function AdminSettingsTab() {
             </div>
           </div>
 
-          {/* Training Fee, Thumbnail & Description */}
-          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-            <h2 className="text-sm font-bold text-slate-900">Training Fee &amp; Preview</h2>
+          {/* Training Fee & Thumbnail */}
+          <div className="bg-white border-2 border-violet-100 rounded-2xl p-6 space-y-4 shadow-xs">
+            <h2 className="text-sm font-extrabold text-slate-900">Training Fee &amp; Banner</h2>
             <div className="grid sm:grid-cols-12 gap-5 items-start">
               <div className="sm:col-span-4 space-y-2.5">
-                <div className="aspect-video rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                <div className="aspect-video rounded-xl overflow-hidden border border-violet-200 bg-violet-50">
                   <img
                     src={draft.trainingThumbnailUrl || DEFAULT_TRAINING_BANNER}
                     alt="Training thumbnail preview"
@@ -1327,7 +1711,7 @@ export function AdminSettingsTab() {
                     className="w-full h-full object-cover"
                   />
                 </div>
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-xl cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   Change Thumbnail
                   <input
@@ -1340,7 +1724,7 @@ export function AdminSettingsTab() {
               </div>
               <div className="sm:col-span-8 space-y-3">
                 <div className="w-44">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
                     Training Price (₹)
                   </label>
                   <input
@@ -1348,11 +1732,11 @@ export function AdminSettingsTab() {
                     min={0}
                     value={draft.trainingPrice}
                     onChange={(e) => setNum('trainingPrice', e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
                     Training Description
                   </label>
                   <textarea
@@ -1361,93 +1745,108 @@ export function AdminSettingsTab() {
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, trainingDescription: e.target.value }))
                     }
-                    className="w-full p-2.5 text-xs bg-white border border-slate-300 rounded-lg"
+                    className="w-full p-2.5 text-xs bg-white border border-violet-200 rounded-xl"
                   />
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      ) : null}
 
-      {/* Sub-tab 3: Payout Rules & Global Guidelines */}
-      {subTab === 'rules' ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-          <h2 className="text-sm font-bold text-slate-900">Payout Schedule &amp; Work Rules</h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Min. Withdrawal (₹)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={draft.minWithdrawalLimit}
-                onChange={(e) => setNum('minWithdrawalLimit', e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Cycle Duration (Days)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={31}
-                value={draft.workDurationDays}
-                onChange={(e) => setNum('workDurationDays', e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Payout Day</label>
-              <select
-                value={draft.weeklyPayoutDay}
-                onChange={(e) => setDraft((p) => ({ ...p, weeklyPayoutDay: e.target.value }))}
-                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
-              >
-                {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(
-                  (d) => (
+          {/* Payout Schedule & Global Work Rules */}
+          <div className="bg-white border-2 border-violet-100 rounded-2xl p-6 space-y-5 shadow-xs">
+            <h2 className="text-sm font-extrabold text-slate-900">Payout Schedule &amp; Work Rules</h2>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Min. Withdrawal (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.minWithdrawalLimit}
+                  onChange={(e) => setNum('minWithdrawalLimit', e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Cycle Duration (Days)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={draft.workDurationDays}
+                  onChange={(e) => setNum('workDurationDays', e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Payout Day</label>
+                <select
+                  value={draft.weeklyPayoutDay}
+                  onChange={(e) => setDraft((p) => ({ ...p, weeklyPayoutDay: e.target.value }))}
+                  className="w-full px-3 py-2 text-xs bg-white border border-violet-200 rounded-xl"
+                >
+                  {[
+                    'Monday',
+                    'Tuesday',
+                    'Wednesday',
+                    'Thursday',
+                    'Friday',
+                    'Saturday',
+                    'Sunday',
+                  ].map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>
-                  ),
-                )}
-              </select>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Payout Time Window
+                </label>
+                <input
+                  type="text"
+                  value={draft.weeklyPayoutTime}
+                  onChange={(e) => setDraft((p) => ({ ...p, weeklyPayoutTime: e.target.value }))}
+                  className="w-full px-3 py-2 text-xs border border-violet-200 rounded-xl"
+                />
+              </div>
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Payout Time Window
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Global Work Guidelines Shown to All Creators
               </label>
-              <input
-                type="text"
-                value={draft.weeklyPayoutTime}
-                onChange={(e) => setDraft((p) => ({ ...p, weeklyPayoutTime: e.target.value }))}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              <textarea
+                rows={5}
+                value={draft.workInstructionsGlobal}
+                onChange={(e) =>
+                  setDraft((p) => ({ ...p, workInstructionsGlobal: e.target.value }))
+                }
+                className="w-full p-3 text-xs bg-white border border-violet-200 rounded-xl"
               />
             </div>
           </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Global Work Guidelines Shown to All Creators
-            </label>
-            <textarea
-              rows={6}
-              value={draft.workInstructionsGlobal}
-              onChange={(e) => setDraft((p) => ({ ...p, workInstructionsGlobal: e.target.value }))}
-              className="w-full p-3 text-xs bg-white border border-slate-300 rounded-lg"
-            />
-          </div>
-        </div>
+        </form>
       ) : null}
-    </form>
+
+      {/* Sub-tab 4: Support Tickets */}
+      {subTab === 'support' ? <AdminSupportTab data={data} embedded /> : null}
+    </div>
   );
 }
 
-// ==================== 8. SUPPORT TICKETS CONSOLE ====================
-export function AdminSupportTab({ data }: { data: AdminDataset }) {
+// ==================== 4. SUPPORT TICKETS CONSOLE ====================
+export function AdminSupportTab({
+  data,
+  embedded = false,
+}: {
+  data: AdminDataset;
+  embedded?: boolean;
+}) {
   const { userProfile, pushToast } = useApp();
   const [filter, setFilter] = useState<'Open' | 'Replied' | 'Closed' | 'ALL'>('Open');
   const [replies, setReplies] = useState<Record<string, string>>({});
@@ -1461,15 +1860,23 @@ export function AdminSupportTab({ data }: { data: AdminDataset }) {
       : data.supportTickets.filter((t) => t.status === filter);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Support Tickets</h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Reply to creator questions about payments, page approvals, or payouts.
-          </p>
-        </div>
-        <SubTabBar
+        {!embedded ? (
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+              Support Tickets
+            </h1>
+            <p className="text-sm text-slate-600 mt-0.5">
+              Reply to creator questions about payments, page approvals, or payouts.
+            </p>
+          </div>
+        ) : (
+          <div className="text-sm font-extrabold text-slate-900">
+            Support Tickets ({data.supportTickets.length})
+          </div>
+        )}
+        <VioletSubTabBar
           tabs={[
             { id: 'Open', label: 'Open', count: openCount },
             { id: 'Replied', label: 'Replied' },
@@ -1481,7 +1888,7 @@ export function AdminSupportTab({ data }: { data: AdminDataset }) {
         />
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+      <div className="bg-white border-2 border-violet-100 rounded-2xl divide-y divide-violet-100 shadow-xs">
         {filteredTickets.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-500">
             {filter === 'Open' ? 'No open support tickets.' : 'No support tickets in this view.'}
@@ -1491,7 +1898,7 @@ export function AdminSupportTab({ data }: { data: AdminDataset }) {
             <div key={t.id} className="p-5 space-y-3">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <div className="text-sm font-bold text-slate-900">{t.subject}</div>
+                  <div className="text-sm font-extrabold text-slate-900">{t.subject}</div>
                   <div className="text-xs text-slate-500 mt-0.5">
                     {t.userName} ({t.userCode}) · {t.category} · {formatTimestamp(t.createdAt)}
                   </div>
@@ -1505,7 +1912,7 @@ export function AdminSupportTab({ data }: { data: AdminDataset }) {
                   value={replies[t.id] ?? t.adminReply ?? ''}
                   onChange={(e) => setReplies((prev) => ({ ...prev, [t.id]: e.target.value }))}
                   placeholder="Write reply..."
-                  className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+                  className="flex-1 px-3 py-2 text-xs bg-violet-50/40 border border-violet-200 rounded-xl"
                 />
                 <button
                   type="button"
@@ -1518,7 +1925,7 @@ export function AdminSupportTab({ data }: { data: AdminDataset }) {
                     );
                     pushToast('success', 'Reply Sent', `Updated ticket for ${t.userName}.`);
                   }}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800 rounded-lg whitespace-nowrap"
+                  className="px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:opacity-95 rounded-xl whitespace-nowrap"
                 >
                   Send Reply
                 </button>
@@ -1534,7 +1941,7 @@ export function AdminSupportTab({ data }: { data: AdminDataset }) {
                       );
                       pushToast('info', 'Ticket Closed', 'Marked closed.');
                     }}
-                    className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap"
+                    className="px-4 py-2 text-xs font-bold text-violet-800 bg-violet-50 hover:bg-violet-100 rounded-xl whitespace-nowrap"
                   >
                     Close
                   </button>

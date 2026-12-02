@@ -22,11 +22,12 @@ import {
   canonicalizeFacebookUrl,
   formatINR,
   formatTimestamp,
+  getPerLinkAmount,
   getPlanConfig,
   validateFacebookProofUrl,
 } from '../../lib/utils';
 import type { FacebookPageStatus, PlanPagesCount } from '../../types';
-import { EmptyState, PaymentQrModal, StatusText } from '../CommonUI';
+import { EmptyState, LinkAmountStatus, PaymentQrModal, StatusText } from '../CommonUI';
 
 const ALL_PAGE_STATUSES: FacebookPageStatus[] = [
   'Pending Approval',
@@ -527,8 +528,15 @@ export function WorkPlansView() {
                           className="border border-slate-200 rounded-lg p-3 bg-slate-50/50 space-y-2"
                         >
                           <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                            <div className="text-xs font-mono font-bold text-slate-500 w-16 shrink-0">
-                              Page #{String(slotNum).padStart(3, '0')}
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="text-xs font-mono font-bold text-slate-500 w-16 shrink-0">
+                                Page #{String(slotNum).padStart(3, '0')}
+                              </div>
+                              {userProfile.assignedPageName ? (
+                                <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-extrabold text-fuchsia-800 bg-fuchsia-50 border border-fuchsia-200 rounded-md max-w-[150px] truncate">
+                                  {userProfile.assignedPageName}
+                                </span>
+                              ) : null}
                             </div>
                             {existing ? (
                               <div className="flex-1 flex flex-wrap items-center justify-between gap-2 min-w-0">
@@ -541,10 +549,14 @@ export function WorkPlansView() {
                                   <Link2 className="w-3.5 h-3.5 shrink-0" />
                                   <span className="truncate">{existing.rawUrl}</span>
                                 </a>
-                                <StatusText status={existing.status} />
+                                <LinkAmountStatus
+                                  amount={getPerLinkAmount(settings)}
+                                  status={existing.status}
+                                  compact
+                                />
                               </div>
                             ) : (
-                              <div className="flex-1 flex flex-col sm:flex-row gap-2">
+                              <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
                                 <input
                                   type="url"
                                   value={draftVal}
@@ -564,18 +576,25 @@ export function WorkPlansView() {
                                       : 'border-slate-300 focus:ring-violet-600'
                                   }`}
                                 />
-                                <button
-                                  type="button"
-                                  disabled={
-                                    submittingSlot === slotNum ||
-                                    !draftVal.trim() ||
-                                    Boolean(liveCheck && !liveCheck.valid)
-                                  }
-                                  onClick={() => handleSlotSubmit(slotNum)}
-                                  className="px-4 py-2 text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                                >
-                                  {submittingSlot === slotNum ? 'Checking...' : 'Submit Link'}
-                                </button>
+                                <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                                  <LinkAmountStatus
+                                    amount={getPerLinkAmount(settings)}
+                                    status="Pending Approval"
+                                    compact
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      submittingSlot === slotNum ||
+                                      !draftVal.trim() ||
+                                      Boolean(liveCheck && !liveCheck.valid)
+                                    }
+                                    onClick={() => handleSlotSubmit(slotNum)}
+                                    className="px-4 py-2 text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                                  >
+                                    {submittingSlot === slotNum ? 'Checking...' : 'Submit Link'}
+                                  </button>
+                                </div>
                               </div>
                             )}
                           </div>
@@ -785,7 +804,8 @@ export function WorkPlansView() {
 }
 
 export function MyActivePagesView() {
-  const { myPages, setUserView } = useApp();
+  const { myPages, settings, setUserView } = useApp();
+  const perLinkRate = getPerLinkAmount(settings);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | FacebookPageStatus>('ALL');
 
@@ -884,7 +904,7 @@ export function MyActivePagesView() {
                   <th className="py-3 px-4">Slot</th>
                   <th className="py-3 px-4">Facebook Page Link</th>
                   <th className="py-3 px-4">Plan</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Amount &amp; Status</th>
                   <th className="py-3 px-4 text-right">Approved Tasks</th>
                   <th className="py-3 px-4">Last Work Date</th>
                   <th className="py-3 px-4">Updated</th>
@@ -913,7 +933,7 @@ export function MyActivePagesView() {
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-600">{p.planPages} Pages</td>
                     <td className="py-3 px-4">
-                      <StatusText status={p.status} />
+                      <LinkAmountStatus amount={perLinkRate} status={p.status} compact />
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
                       {p.totalApprovedTasks || 0}

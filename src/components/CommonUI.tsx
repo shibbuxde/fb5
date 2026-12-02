@@ -10,7 +10,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { compressImageToDataUrl, formatINR } from '../lib/utils';
+import { compressImageToDataUrl, formatINR, getLinkApprovalBadge } from '../lib/utils';
 import type { AdminSettings, ToastMessage } from '../types';
 
 /**
@@ -155,6 +155,49 @@ export function StatusText({ status }: { status: string }) {
       <Clock className="w-3.5 h-3.5 shrink-0" />
       <span>{status}</span>
     </span>
+  );
+}
+
+export function LinkAmountStatus({
+  amount,
+  status,
+  compact = false,
+}: {
+  amount: number;
+  status?: string;
+  compact?: boolean;
+}) {
+  const badge = getLinkApprovalBadge(status);
+  return (
+    <div className="inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+      <span
+        className={`font-mono tabular-nums font-extrabold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg ${
+          compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-xs'
+        }`}
+      >
+        {formatINR(amount)}
+      </span>
+      <span
+        className={`inline-flex items-center gap-1 font-bold rounded-lg border ${
+          compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-xs'
+        } ${
+          badge.tone === 'approved'
+            ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+            : badge.tone === 'rejected'
+              ? 'text-rose-700 bg-rose-50 border-rose-200'
+              : 'text-amber-700 bg-amber-50 border-amber-200'
+        }`}
+      >
+        {badge.tone === 'approved' ? (
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        ) : badge.tone === 'rejected' ? (
+          <XCircle className="w-3.5 h-3.5 shrink-0" />
+        ) : (
+          <Clock className="w-3.5 h-3.5 shrink-0" />
+        )}
+        <span>{badge.label}</span>
+      </span>
+    </div>
   );
 }
 

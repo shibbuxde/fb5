@@ -1,12 +1,17 @@
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -14,6 +19,7 @@ import {
   isBootstrapAdminEmail,
   db,
   handleFirestoreError,
+  isOfflineOrTransientFirestoreError,
   OperationType,
 } from './firebase';
 import {
@@ -26,11 +32,13 @@ import {
   generateShortCode,
   getCurrentWeekKey,
   getTodayDateKey,
+  parseBulkNameList,
   round2,
   validateFacebookProofUrl,
 } from './utils';
 import type {
   AdminSettings,
+  AssignedNamePoolItem,
   DailyInstruction,
   DailySubmissionStatus,
   FacebookPageLink,
@@ -92,6 +100,23 @@ export async function logAdminAction(
   }
 }
 
+async function withOfflineRetry<T>(operation: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (attempt < maxRetries && isOfflineOrTransientFirestoreError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
+}
+
 /**
  * Ensures new user document, zero-initialized wallet, referral code index,
  * referral linkage, and (for bootstrap admin) default global settings exist.
@@ -107,14 +132,14 @@ export async function ensureUserInitialized(
   // Bootstrap global settings if admin signs in and settings doc doesn't exist yet
   if (isBootstrapAdmin) {
     try {
-      const settingsSnap = await getDoc(doc(db, 'admin_settings', 'global'));
+      const settingsSnap = await withOfflineRetry(() => getDoc(doc(db, 'admin_settings', 'global')), 1);
       if (!settingsSnap.exists()) {
         await setDoc(doc(db, 'admin_settings', 'global'), {
           ...DEFAULT_ADMIN_SETTINGS,
           updatedAt: serverTimestamp(),
         });
       }
-      const adminSnap = await getDoc(doc(db, 'admins', uid));
+      const adminSnap = await withOfflineRetry(() => getDoc(doc(db, 'admins', uid)), 1);
       if (!adminSnap.exists()) {
         await setDoc(doc(db, 'admins', uid), {
           uid,
@@ -130,7 +155,7 @@ export async function ensureUserInitialized(
 
   let existingSnap;
   try {
-    existingSnap = await getDoc(userRef);
+    existingSnap = await withOfflineRetry(() => getDoc(userRef), 2);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, `users/${uid}`);
   }
@@ -157,7 +182,7 @@ export async function ensureUserInitialized(
     }
     // Ensure wallet exists
     try {
-      const walletSnap = await getDoc(doc(db, 'wallets', uid));
+      const walletSnap = await withOfflineRetry(() => getDoc(doc(db, 'wallets', uid)), 1);
       if (!walletSnap.exists()) {
         await setDoc(doc(db, 'wallets', uid), {
           userId: uid,
@@ -343,6 +368,15 @@ export async function submitTrainingPayment(
       createdAt: serverTimestamp(),
     });
     await batch.commit();
+
+    // Auto-assign a random name from Admin Name Pool on purchase (if available and not already assigned)
+    if (!user.assignedPageName) {
+      try {
+        await assignRandomNameFromPool(user);
+      } catch {
+        // Non-blocking if name pool is empty
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `training_purchases/${purchaseId}`);
   }
@@ -413,7 +447,7 @@ export async function adminVerifyTrainingPayment(
 
     await batch.commit();
 
-    // Update referral doc if user was referred
+    // Update referral doc if user was referred & ensure random assigned page name
     if (decision === 'verified') {
       const userSnap = await getDoc(doc(db, 'users', purchase.userId));
       const uData = userSnap.data() as UserProfile | undefined;
@@ -425,6 +459,13 @@ export async function adminVerifyTrainingPayment(
             trainingVerified: true,
             updatedAt: serverTimestamp(),
           });
+        }
+      }
+      if (uData && !uData.assignedPageName) {
+        try {
+          await assignRandomNameFromPool(uData, false, admin);
+        } catch {
+          // Non-blocking if pool is empty
         }
       }
     }
@@ -465,6 +506,13 @@ export async function adminToggleUserTrainingAccess(
       createdAt: serverTimestamp(),
     });
     await batch.commit();
+    if (activate && !targetUser.assignedPageName) {
+      try {
+        await assignRandomNameFromPool(targetUser, false, admin);
+      } catch {
+        // Non-blocking if pool is empty
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${targetUser.uid}`);
   }
@@ -565,6 +613,14 @@ export async function enrollWorkPlan(
       }
     }
 
+    if (!user.assignedPageName) {
+      try {
+        await assignRandomNameFromPool(user);
+      } catch {
+        // Non-blocking if name pool is empty
+      }
+    }
+
     return purchaseId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `plan_purchases/${purchaseId}`);
@@ -631,6 +687,13 @@ export async function adminVerifyPlanPurchase(
             status: 'active',
             updatedAt: serverTimestamp(),
           });
+        }
+      }
+      if (uData && !uData.assignedPageName) {
+        try {
+          await assignRandomNameFromPool(uData, false, admin);
+        } catch {
+          // Non-blocking if pool is empty
         }
       }
     }
@@ -1836,6 +1899,236 @@ export async function markNotificationRead(notifId: string) {
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `notifications/${notifId}`);
   }
+}
+
+// ==================== ADMIN BULK NAME POOL & RANDOM ASSIGNMENT ====================
+
+export async function fetchAssignedNamePool(): Promise<AssignedNamePoolItem[]> {
+  try {
+    const snap = await getDocs(collection(db, 'assigned_name_pool'));
+    const rows = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<AssignedNamePoolItem, 'id'>),
+    }));
+    rows.sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'assigned' ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    return rows;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'assigned_name_pool');
+    return [];
+  }
+}
+
+export async function adminBulkUploadNamePool(
+  admin: UserProfile,
+  rawText: string,
+  onProgress?: (uploaded: number, total: number) => void,
+): Promise<{ totalParsed: number; addedCount: number; skippedDuplicates: number }> {
+  const parsed = parseBulkNameList(rawText);
+  if (parsed.length === 0) {
+    return { totalParsed: 0, addedCount: 0, skippedDuplicates: 0 };
+  }
+
+  try {
+    // Check existing pool IDs so already-uploaded / already-assigned names are preserved untouched
+    const existingSnap = await getDocs(collection(db, 'assigned_name_pool'));
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const toInsert = parsed.filter((item) => !existingIds.has(item.id));
+    const skippedDuplicates = parsed.length - toInsert.length;
+
+    const CHUNK_SIZE = 400;
+    let uploaded = 0;
+
+    for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
+      const chunk = toInsert.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        batch.set(doc(db, 'assigned_name_pool', item.id), {
+          name: item.name,
+          normalizedKey: item.normalizedKey,
+          status: 'available',
+          assignedToUid: '',
+          assignedToEmail: '',
+          assignedToName: '',
+          assignedToCode: '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      uploaded += chunk.length;
+      if (onProgress) onProgress(uploaded, toInsert.length);
+    }
+
+    if (toInsert.length > 0) {
+      await logAdminAction(
+        admin.uid,
+        admin.email,
+        'Bulk Uploaded Name Pool',
+        'assigned_name_pool',
+        'bulk',
+        `Added ${toInsert.length} unique names (${skippedDuplicates} duplicates skipped).`,
+      );
+    }
+
+    return {
+      totalParsed: parsed.length,
+      addedCount: toInsert.length,
+      skippedDuplicates,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'assigned_name_pool');
+    throw error;
+  }
+}
+
+export async function assignRandomNameFromPool(
+  targetUser: UserProfile,
+  forceReassign = false,
+  actingAdmin?: UserProfile,
+): Promise<{ assigned: boolean; name?: string; alreadyHad?: boolean; reason?: string }> {
+  if (!forceReassign && targetUser.assignedPageName?.trim()) {
+    return { assigned: true, name: targetUser.assignedPageName, alreadyHad: true };
+  }
+
+  try {
+    const availQuery = query(
+      collection(db, 'assigned_name_pool'),
+      where('status', '==', 'available'),
+      limit(50),
+    );
+    const snap = await getDocs(availQuery);
+    if (snap.empty) {
+      return { assigned: false, reason: 'No available names left in the Admin Name Pool.' };
+    }
+
+    const candidates = snap.docs.map((d) => ({
+      id: d.id,
+      name: String(d.data().name || ''),
+    }));
+    // Fisher-Yates shuffle for true random selection
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+
+    const maxTries = Math.min(5, candidates.length);
+    for (let attempt = 0; attempt < maxTries; attempt++) {
+      const chosen = candidates[attempt];
+      try {
+        const result = await runTransaction(db, async (tx) => {
+          const userRef = doc(db, 'users', targetUser.uid);
+          const poolRef = doc(db, 'assigned_name_pool', chosen.id);
+          const userSnap = await tx.get(userRef);
+          const poolSnap = await tx.get(poolRef);
+
+          if (!userSnap.exists()) {
+            return { assigned: false, reason: 'User account not found.' };
+          }
+          const uData = userSnap.data() as UserProfile;
+          if (!forceReassign && uData.assignedPageName?.trim()) {
+            return { assigned: true, name: uData.assignedPageName, alreadyHad: true };
+          }
+          if (!poolSnap.exists() || poolSnap.data()?.status !== 'available') {
+            throw new Error('CANDIDATE_TAKEN');
+          }
+
+          // If admin is reassigning, release old pool name back to available
+          if (forceReassign && actingAdmin && uData.assignedPageNameId) {
+            const oldPoolRef = doc(db, 'assigned_name_pool', uData.assignedPageNameId);
+            const oldPoolSnap = await tx.get(oldPoolRef);
+            if (oldPoolSnap.exists()) {
+              tx.update(oldPoolRef, {
+                status: 'available',
+                assignedToUid: '',
+                assignedToEmail: '',
+                assignedToName: '',
+                assignedToCode: '',
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+
+          const finalName = String(poolSnap.data()?.name || chosen.name).slice(0, 120);
+          tx.update(poolRef, {
+            status: 'assigned',
+            assignedToUid: targetUser.uid,
+            assignedToEmail: targetUser.email.slice(0, 200),
+            assignedToName: targetUser.fullName.slice(0, 120),
+            assignedToCode: targetUser.userCode.slice(0, 32),
+            updatedAt: serverTimestamp(),
+          });
+          tx.update(userRef, {
+            assignedPageName: finalName,
+            assignedPageNameId: chosen.id,
+            updatedAt: serverTimestamp(),
+          });
+
+          return { assigned: true, name: finalName, alreadyHad: false };
+        });
+
+        if (result.assigned && !result.alreadyHad && actingAdmin) {
+          await logAdminAction(
+            actingAdmin.uid,
+            actingAdmin.email,
+            forceReassign ? 'Reassigned Random Page Name' : 'Assigned Random Page Name',
+            'user',
+            targetUser.uid,
+            `${targetUser.email} → "${result.name}"`,
+          );
+        }
+        return result;
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CANDIDATE_TAKEN') {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    return { assigned: false, reason: 'Could not claim an available name. Please retry.' };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${targetUser.uid}`);
+    return { assigned: false, reason: 'Assignment failed.' };
+  }
+}
+
+export async function adminDeletePoolName(admin: UserProfile, item: AssignedNamePoolItem) {
+  try {
+    await deleteDoc(doc(db, 'assigned_name_pool', item.id));
+    await logAdminAction(
+      admin.uid,
+      admin.email,
+      'Deleted Name From Pool',
+      'assigned_name_pool',
+      item.id,
+      item.name,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `assigned_name_pool/${item.id}`);
+  }
+}
+
+export async function adminAssignRandomNamesToAllUnassigned(
+  admin: UserProfile,
+  users: UserProfile[],
+): Promise<{ assignedCount: number; remainingUnassigned: number }> {
+  const unassigned = users.filter((u) => !u.assignedPageName?.trim());
+  let assignedCount = 0;
+  for (const u of unassigned) {
+    const res = await assignRandomNameFromPool(u, false, admin);
+    if (res.assigned && !res.alreadyHad) {
+      assignedCount++;
+    } else if (!res.assigned) {
+      break;
+    }
+  }
+  return {
+    assignedCount,
+    remainingUnassigned: Math.max(0, unassigned.length - assignedCount),
+  };
 }
 
 export type { WeeklyVerification };

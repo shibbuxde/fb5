@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { collection, onSnapshot, type Unsubscribe } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import {
+  db,
+  handleFirestoreError,
+  isOfflineOrTransientFirestoreError,
+  OperationType,
+} from '../../lib/firebase';
 import type {
   AdminActivityLog,
   AffiliateReferral,
@@ -72,11 +77,14 @@ export function useAdminData(enabled: boolean): AdminDataset {
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
   const [activityLogs, setActivityLogs] = useState<AdminActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [epoch, setEpoch] = useState(0);
+  const retriesRef = useRef(0);
 
   useEffect(() => {
     if (!enabled) return;
     setLoading(true);
     const unsubs: Unsubscribe[] = [];
+    let retryTimer: number | null = null;
 
     const bind = <T extends object>(
       colName: string,
@@ -92,7 +100,23 @@ export function useAdminData(enabled: boolean): AdminDataset {
             setter(shouldSort ? (sortDesc(rows as never) as T[]) : rows);
             if (markLoaded) setLoading(false);
           },
-          (error) => handleFirestoreError(error, OperationType.LIST, colName),
+          (error) => {
+            if (isOfflineOrTransientFirestoreError(error)) {
+              console.warn(`Transient admin listener warning (${colName}):`, error);
+              if (retriesRef.current < 2 && retryTimer === null) {
+                retriesRef.current += 1;
+                retryTimer = window.setTimeout(() => {
+                  setEpoch((n) => n + 1);
+                }, 1500);
+              }
+              return;
+            }
+            try {
+              handleFirestoreError(error, OperationType.LIST, colName);
+            } catch {
+              // Logged by handleFirestoreError; avoid uncaught exception in listener callback
+            }
+          },
         ),
       );
     };
@@ -117,9 +141,12 @@ export function useAdminData(enabled: boolean): AdminDataset {
     bind<AdminActivityLog>('admin_activity_logs', setActivityLogs);
 
     return () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
       unsubs.forEach((u) => u());
     };
-  }, [enabled]);
+  }, [enabled, epoch]);
 
   return {
     users,

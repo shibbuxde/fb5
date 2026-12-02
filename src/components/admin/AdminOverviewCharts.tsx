@@ -8,30 +8,20 @@ import {
   Cell,
   Pie,
   PieChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import { formatINR } from '../../lib/utils';
+import {
+  computeAdminGmailAnalytics,
+  DAILY_ACTIVE_PAGE_THRESHOLD,
+  getDateKeyFromMs,
+  toMillis,
+} from './adminAnalytics';
 import type { AdminDataset } from './useAdminData';
-
-function toMillis(ts?: { toMillis?: () => number } | null): number {
-  if (!ts || typeof ts.toMillis !== 'function') return 0;
-  try {
-    return ts.toMillis();
-  } catch {
-    return 0;
-  }
-}
-
-function getDateKeyFromMs(ms: number): string {
-  const d = new Date(ms);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
 
 function getLast7Days(): { key: string; label: string }[] {
   const days: { key: string; label: string }[] = [];
@@ -53,63 +43,79 @@ export function AdminOverviewCharts({
   onNavigate,
 }: {
   data: AdminDataset;
-  onNavigate: (view: 'work' | 'wallet-payouts' | 'training') => void;
+  onNavigate: (view: 'work' | 'wallet-payouts' | 'salary-affiliate') => void;
 }) {
-  // 1. 7-Day Activity Trend (Users, FB Pages Submitted, Daily Video Proofs)
-  const activityTrend = useMemo(() => {
+  const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
+
+  // 1. 7-Day Daily Links Submitted + Active Users (>=50 pages/day) Trend
+  const dailyTrend = useMemo(() => {
     const days = getLast7Days();
-    const map = new Map(
-      days.map((d) => [d.key, { label: d.label, users: 0, pages: 0, proofs: 0 }]),
-    );
+    const countsPerDayUser = new Map<string, Map<string, number>>();
+    days.forEach((d) => countsPerDayUser.set(d.key, new Map()));
 
-    data.users.forEach((u) => {
-      const ms = toMillis(u.createdAt);
+    const linksByDay = new Map<string, number>(days.map((d) => [d.key, 0]));
+
+    data.facebookPages.forEach((pg) => {
+      const ms = toMillis(pg.createdAt);
       if (!ms) return;
-      const bucket = map.get(getDateKeyFromMs(ms));
-      if (bucket) bucket.users += 1;
+      const key = getDateKeyFromMs(ms);
+      if (!linksByDay.has(key)) return;
+      linksByDay.set(key, (linksByDay.get(key) || 0) + 1);
+      const uMap = countsPerDayUser.get(key)!;
+      uMap.set(pg.userId, (uMap.get(pg.userId) || 0) + 1);
     });
 
-    data.facebookPages.forEach((p) => {
-      const ms = toMillis(p.createdAt);
-      if (!ms) return;
-      const bucket = map.get(getDateKeyFromMs(ms));
-      if (bucket) bucket.pages += 1;
+    return days.map((d) => {
+      const uMap = countsPerDayUser.get(d.key)!;
+      let active50 = 0;
+      uMap.forEach((cnt) => {
+        if (cnt >= DAILY_ACTIVE_PAGE_THRESHOLD) active50 += 1;
+      });
+      return {
+        label: d.label,
+        links: linksByDay.get(d.key) || 0,
+        activeUsers: active50,
+      };
     });
-
-    data.dailySubmissions.forEach((s) => {
-      const key = s.workDate || (toMillis(s.createdAt) ? getDateKeyFromMs(toMillis(s.createdAt)) : '');
-      const bucket = key ? map.get(key) : undefined;
-      if (bucket) bucket.proofs += 1;
-    });
-
-    return days.map((d) => map.get(d.key)!);
-  }, [data.users, data.facebookPages, data.dailySubmissions]);
-
-  // 2. Facebook Page Health Donut
-  const pageHealth = useMemo(() => {
-    const active = data.facebookPages.filter(
-      (p) => p.status === 'Work Active' || p.status === 'Approved',
-    ).length;
-    const pending = data.facebookPages.filter((p) => p.status === 'Pending Approval').length;
-    const inactive = data.facebookPages.filter(
-      (p) =>
-        p.status === 'Rejected' ||
-        p.status === 'Page Deactivated' ||
-        p.status === 'Work Discontinued' ||
-        p.status === 'Work Paused',
-    ).length;
-
-    return {
-      total: data.facebookPages.length,
-      slices: [
-        { name: 'Active', value: active, color: '#10b981' },
-        { name: 'Pending', value: pending, color: '#f59e0b' },
-        { name: 'Inactive / Rejected', value: inactive, color: '#f43f5e' },
-      ],
-    };
   }, [data.facebookPages]);
 
-  // 3. Financial Overview Bar Chart
+  // 2. Today's Active Users (>=50 pages today) vs Below 50 vs 0 Submitted Donut
+  const activeDonut = useMemo(() => {
+    const active50 = analytics.activeUsersToday.length;
+    const partial = analytics.gmailRows.filter(
+      (r) => r.todayCount > 0 && r.todayCount < DAILY_ACTIVE_PAGE_THRESHOLD,
+    ).length;
+    const zeroToday = analytics.gmailRows.filter((r) => r.todayCount === 0).length;
+    return {
+      total: analytics.gmailRows.length,
+      slices: [
+        { name: 'Active (50+ Today)', value: active50, color: '#7c3aed' },
+        { name: 'Working (<50 Today)', value: partial, color: '#ec4899' },
+        { name: '0 Submitted Today', value: zeroToday, color: '#e9d5ff' },
+      ],
+    };
+  }, [analytics]);
+
+  const pieData =
+    activeDonut.total > 0
+      ? activeDonut.slices.filter((s) => s.value > 0)
+      : [{ name: 'No Users Yet', value: 1, color: '#f3e8ff' }];
+
+  // 3. Top Submitting Gmails Today Bar Chart
+  const topGmailsToday = useMemo(() => {
+    return analytics.gmailRows.slice(0, 7).map((r) => {
+      const shortEmail = r.email.includes('@') ? r.email.split('@')[0] : r.email;
+      return {
+        gmail: shortEmail.length > 14 ? `${shortEmail.slice(0, 13)}…` : shortEmail,
+        fullGmail: r.email,
+        today: r.todayCount,
+        total: r.totalCount,
+        isActive: r.isActiveToday,
+      };
+    });
+  }, [analytics.gmailRows]);
+
+  // 4. Payouts & Wallets Bar Chart (Violet-Pink palette)
   const financeBars = useMemo(() => {
     const walletBal = data.wallets.reduce((s, w) => s + w.availableBalance, 0);
     const salaryCredited = data.weeklySalaries.reduce((s, sal) => s + sal.amount, 0);
@@ -119,157 +125,111 @@ export function AdminOverviewCharts({
       .reduce((s, w) => s + w.amount, 0);
 
     return [
-      { name: 'Wallets', amount: Math.round(walletBal), color: '#6d28d9' },
-      { name: 'Salaries', amount: Math.round(salaryCredited), color: '#2563eb' },
-      { name: 'Affiliate', amount: Math.round(affiliateCredited), color: '#0d9488' },
-      { name: 'Paid Out', amount: Math.round(payoutsDone), color: '#16a34a' },
+      { name: 'Wallets', amount: Math.round(walletBal), color: '#7c3aed' },
+      { name: 'Salaries', amount: Math.round(salaryCredited), color: '#a855f7' },
+      { name: 'Affiliate', amount: Math.round(affiliateCredited), color: '#ec4899' },
+      { name: 'Paid Out', amount: Math.round(payoutsDone), color: '#db2777' },
     ];
   }, [data.wallets, data.weeklySalaries, data.weeklyCommissions, data.withdrawalRequests]);
 
-  // 4. Work Plans Distribution + Creator Funnel
-  const planBars = useMemo(() => {
-    const approved = data.planPurchases.filter((p) => p.paymentStatus === 'approved');
-    return [
-      {
-        name: '50 Pages',
-        creators: approved.filter((p) => p.planPages === 50).length,
-        color: '#8b5cf6',
-      },
-      {
-        name: '100 Pages',
-        creators: approved.filter((p) => p.planPages === 100).length,
-        color: '#6d28d9',
-      },
-      {
-        name: '150 Pages',
-        creators: approved.filter((p) => p.planPages === 150).length,
-        color: '#4c1d95',
-      },
-    ];
-  }, [data.planPurchases]);
-
-  const funnel = useMemo(() => {
-    const registered = data.users.length;
-    const verified = data.users.filter((u) => u.trainingVerified).length;
-    const enrolled = data.users.filter((u) => (u.activePlanPages || 0) > 0).length;
-    const verifiedPct = registered > 0 ? Math.round((verified / registered) * 100) : 0;
-    const enrolledPct = registered > 0 ? Math.round((enrolled / registered) * 100) : 0;
-    return { registered, verified, enrolled, verifiedPct, enrolledPct };
-  }, [data.users]);
-
-  const pieData =
-    pageHealth.total > 0
-      ? pageHealth.slices.filter((s) => s.value > 0)
-      : [{ name: 'No Pages Yet', value: 1, color: '#e2e8f0' }];
-
   return (
     <div className="space-y-5">
-      {/* Row 1: 7-Day Activity Trend (8 cols) + Page Health Donut (4 cols) */}
+      {/* Row 1: 7-Day Daily Submissions Trend (8 cols) + Active 50+ Today Donut (4 cols) */}
       <div className="grid lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+        <div className="lg:col-span-8 bg-white border-2 border-violet-100 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
           <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Last 7 Days Activity</h2>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Last 7 Days Link Submissions &amp; Active Users (50+/day)
+              </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Daily new signups, Facebook page submissions, and video proofs.
+                Daily total Facebook links submitted aur kitne users ne 50+ daily target complete kiya.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
+            <div className="flex items-center gap-4 text-xs text-slate-600 font-semibold">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-violet-700" />
-                Signups
+                <span className="w-2.5 h-2.5 rounded-xs bg-violet-600" />
+                Links Submitted
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-blue-600" />
-                FB Pages
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
-                Video Proofs
+                <span className="w-2.5 h-2.5 rounded-xs bg-pink-500" />
+                Active Users (50+)
               </span>
             </div>
           </div>
 
           <div className="h-[230px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={activityTrend} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <AreaChart data={dailyTrend} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
                 <defs>
-                  <linearGradient id="gradUsers" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#6d28d9" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="#6d28d9" stopOpacity={0} />
+                  <linearGradient id="vpGradLinks" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#7c3aed" stopOpacity={0.28} />
+                    <stop offset="95%" stopColor="#7c3aed" stopOpacity={0} />
                   </linearGradient>
-                  <linearGradient id="gradPages" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#2563eb" stopOpacity={0.18} />
-                    <stop offset="95%" stopColor="#2563eb" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="gradProofs" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#059669" stopOpacity={0.18} />
-                    <stop offset="95%" stopColor="#059669" stopOpacity={0} />
+                  <linearGradient id="vpGradActive" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#ec4899" stopOpacity={0.28} />
+                    <stop offset="95%" stopColor="#ec4899" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#f3e8ff" vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: '#6b21a8' }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: '#6b21a8' }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#ffffff',
-                    borderColor: '#e2e8f0',
-                    borderRadius: '0.5rem',
+                    borderColor: '#ddd6fe',
+                    borderRadius: '0.75rem',
                     fontSize: '12px',
                   }}
                 />
                 <Area
                   type="monotone"
-                  dataKey="users"
-                  name="Signups"
-                  stroke="#6d28d9"
-                  strokeWidth={2}
-                  fill="url(#gradUsers)"
+                  dataKey="links"
+                  name="Links Submitted"
+                  stroke="#7c3aed"
+                  strokeWidth={2.5}
+                  fill="url(#vpGradLinks)"
                 />
                 <Area
                   type="monotone"
-                  dataKey="pages"
-                  name="FB Pages"
-                  stroke="#2563eb"
-                  strokeWidth={2}
-                  fill="url(#gradPages)"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="proofs"
-                  name="Video Proofs"
-                  stroke="#059669"
-                  strokeWidth={2}
-                  fill="url(#gradProofs)"
+                  dataKey="activeUsers"
+                  name="Active Users (50+)"
+                  stroke="#ec4899"
+                  strokeWidth={2.5}
+                  fill="url(#vpGradActive)"
                 />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Facebook Page Status Donut */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+        {/* Active Users Today (>=50 pages) Donut */}
+        <div className="lg:col-span-4 bg-white border-2 border-pink-100 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2 mb-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Facebook Pages Status</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Active vs pending vs inactive pages</p>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Today&apos;s Active Users (50+ Rule)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Daily 50+ pages = Active User
+              </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('work')}
-              className="text-xs font-semibold text-violet-700 hover:underline whitespace-nowrap"
+              className="text-xs font-bold text-pink-600 hover:underline whitespace-nowrap"
             >
-              Review
+              View Gmails
             </button>
           </div>
 
@@ -284,19 +244,19 @@ export function AdminOverviewCharts({
                   cy="50%"
                   innerRadius={52}
                   outerRadius={74}
-                  paddingAngle={pageHealth.total > 0 ? 2 : 0}
+                  paddingAngle={activeDonut.total > 0 ? 3 : 0}
                   stroke="none"
                 >
                   {pieData.map((entry) => (
                     <Cell key={entry.name} fill={entry.color} />
                   ))}
                 </Pie>
-                {pageHealth.total > 0 ? (
+                {activeDonut.total > 0 ? (
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#ffffff',
-                      borderColor: '#e2e8f0',
-                      borderRadius: '0.5rem',
+                      borderColor: '#fbcfe8',
+                      borderRadius: '0.75rem',
                       fontSize: '12px',
                     }}
                   />
@@ -304,28 +264,28 @@ export function AdminOverviewCharts({
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
-                {pageHealth.total}
+              <span className="text-2xl font-extrabold font-mono tabular-nums text-violet-700">
+                {analytics.activeUsersToday.length}
               </span>
-              <span className="text-[11px] text-slate-500">Total Pages</span>
+              <span className="text-[11px] font-semibold text-pink-600">Active (50+)</span>
             </div>
           </div>
 
-          <div className="space-y-2 pt-3 border-t border-slate-100 text-xs">
-            {pageHealth.slices.map((s) => {
-              const pct = pageHealth.total > 0 ? Math.round((s.value / pageHealth.total) * 100) : 0;
+          <div className="space-y-2 pt-3 border-t border-violet-100 text-xs">
+            {activeDonut.slices.map((s) => {
+              const pct =
+                activeDonut.total > 0 ? Math.round((s.value / activeDonut.total) * 100) : 0;
               return (
                 <div key={s.name} className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-2 text-slate-600">
+                  <span className="inline-flex items-center gap-2 text-slate-700 font-medium">
                     <span
                       className="w-2.5 h-2.5 rounded-xs shrink-0"
                       style={{ backgroundColor: s.color }}
                     />
                     {s.name}
                   </span>
-                  <span className="font-mono tabular-nums font-semibold text-slate-900">
-                    {s.value}{' '}
-                    <span className="text-slate-400 font-normal">({pct}%)</span>
+                  <span className="font-mono tabular-nums font-bold text-slate-900">
+                    {s.value} <span className="text-slate-400 font-normal">({pct}%)</span>
                   </span>
                 </div>
               );
@@ -334,38 +294,118 @@ export function AdminOverviewCharts({
         </div>
       </div>
 
-      {/* Row 2: Money & Payouts Chart (6 cols) + Work Plans & Creator Funnel (6 cols) */}
+      {/* Row 2: Today's Submissions by Gmail Bar Chart (7 cols) + Money & Payouts (5 cols) */}
       <div className="grid lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-white border-2 border-violet-100 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2 mb-4">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Money &amp; Payout Overview (₹)</h2>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Today&apos;s Submitted Pages per Gmail
+              </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Compare user wallet balances, credited salaries, affiliate payouts, and withdrawals.
+                Aaj kis Gmail ne kitne links submit kiye (dashed line = 50 active target).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('work')}
+              className="text-xs font-bold text-violet-700 hover:underline whitespace-nowrap"
+            >
+              All Gmails →
+            </button>
+          </div>
+
+          {topGmailsToday.length === 0 ? (
+            <div className="h-[220px] flex items-center justify-center text-xs text-slate-500">
+              No Gmail users registered yet.
+            </div>
+          ) : (
+            <div className="h-[220px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={topGmailsToday} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f3e8ff" vertical={false} />
+                  <XAxis
+                    dataKey="gmail"
+                    tick={{ fontSize: 11, fill: '#6b21a8' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: '#6b21a8' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <ReferenceLine
+                    y={DAILY_ACTIVE_PAGE_THRESHOLD}
+                    stroke="#db2777"
+                    strokeDasharray="4 4"
+                    label={{
+                      value: '50 Active Target',
+                      position: 'insideTopRight',
+                      fill: '#db2777',
+                      fontSize: 10,
+                    }}
+                  />
+                  <Tooltip
+                    formatter={(value: unknown) => [Number(value) || 0, 'Links Today']}
+                    labelFormatter={(_, payload) =>
+                      payload?.[0]?.payload?.fullGmail || 'Gmail'
+                    }
+                    contentStyle={{
+                      backgroundColor: '#ffffff',
+                      borderColor: '#ddd6fe',
+                      borderRadius: '0.75rem',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="today" radius={[6, 6, 0, 0]} maxBarSize={44}>
+                    {topGmailsToday.map((entry) => (
+                      <Cell
+                        key={entry.fullGmail}
+                        fill={entry.isActive ? '#7c3aed' : '#ec4899'}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Money & Payouts Overview (Violet-Pink) */}
+        <div className="lg:col-span-5 bg-white border-2 border-pink-100 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">Money &amp; Payouts (₹)</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Wallets, salaries, affiliate commissions, and paid withdrawals.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('wallet-payouts')}
-              className="text-xs font-semibold text-violet-700 hover:underline whitespace-nowrap"
+              className="text-xs font-bold text-pink-600 hover:underline whitespace-nowrap"
             >
-              Payouts
+              Payouts →
             </button>
           </div>
 
           <div className="h-[220px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={financeBars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+              <BarChart data={financeBars} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#fce7f3" vertical={false} />
                 <XAxis
                   dataKey="name"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: '#9d174d' }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
-                  tickFormatter={(v: number) => (v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`)}
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tickFormatter={(v: number) =>
+                    v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`
+                  }
+                  tick={{ fontSize: 11, fill: '#9d174d' }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -373,127 +413,18 @@ export function AdminOverviewCharts({
                   formatter={(value: unknown) => [formatINR(Number(value) || 0), 'Amount']}
                   contentStyle={{
                     backgroundColor: '#ffffff',
-                    borderColor: '#e2e8f0',
-                    borderRadius: '0.5rem',
+                    borderColor: '#fbcfe8',
+                    borderRadius: '0.75rem',
                     fontSize: '12px',
                   }}
                 />
-                <Bar dataKey="amount" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                <Bar dataKey="amount" radius={[6, 6, 0, 0]} maxBarSize={44}>
                   {financeBars.map((entry) => (
                     <Cell key={entry.name} fill={entry.color} />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Work Plans Breakdown + Creator Onboarding Funnel */}
-        <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-5">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Work Plans &amp; Creator Funnel
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                How many users completed training and which work plan they chose.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('training')}
-              className="text-xs font-semibold text-violet-700 hover:underline whitespace-nowrap"
-            >
-              Users
-            </button>
-          </div>
-
-          {/* Clean 3-Stage Creator Conversion Progress Bars */}
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-700">1. Registered Users</span>
-                <span className="font-mono tabular-nums font-bold text-slate-900">
-                  {funnel.registered} (100%)
-                </span>
-              </div>
-              <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-slate-800 rounded-full"
-                  style={{ width: funnel.registered > 0 ? '100%' : '0%' }}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-700">2. Training Verified</span>
-                <span className="font-mono tabular-nums font-bold text-violet-700">
-                  {funnel.verified} ({funnel.verifiedPct}%)
-                </span>
-              </div>
-              <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-violet-700 rounded-full transition-all"
-                  style={{ width: `${funnel.verifiedPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-700">3. Enrolled in a Work Plan</span>
-                <span className="font-mono tabular-nums font-bold text-emerald-700">
-                  {funnel.enrolled} ({funnel.enrolledPct}%)
-                </span>
-              </div>
-              <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-600 rounded-full transition-all"
-                  style={{ width: `${funnel.enrolledPct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Active Plans Mini Bar Chart */}
-          <div className="pt-3 border-t border-slate-100">
-            <div className="text-xs font-semibold text-slate-700 mb-2">
-              Active Creators by Plan Size
-            </div>
-            <div className="h-[115px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={planBars} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748b' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    formatter={(value: unknown) => [Number(value) || 0, 'Active Creators']}
-                    contentStyle={{
-                      backgroundColor: '#ffffff',
-                      borderColor: '#e2e8f0',
-                      borderRadius: '0.5rem',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar dataKey="creators" radius={[5, 5, 0, 0]} maxBarSize={42}>
-                    {planBars.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
           </div>
         </div>
       </div>

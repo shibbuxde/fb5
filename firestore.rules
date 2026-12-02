@@ -107,6 +107,7 @@ service cloud.firestore {
           'plan50Price', 'plan100Price', 'plan150Price',
           'plan50MonthlySalary', 'plan100MonthlySalary', 'plan150MonthlySalary',
           'plan50WeeklyCommission', 'plan100WeeklyCommission', 'plan150WeeklyCommission',
+          'perLinkAmount',
           'minWithdrawalLimit', 'weeklyPayoutDay', 'weeklyPayoutTime', 'workDurationDays',
           'workInstructionsGlobal', 'updatedAt'
         ]) &&
@@ -132,6 +133,7 @@ service cloud.firestore {
         reqNum(data, 'plan50WeeklyCommission', 0, 1000000) &&
         reqNum(data, 'plan100WeeklyCommission', 0, 1000000) &&
         reqNum(data, 'plan150WeeklyCommission', 0, 1000000) &&
+        (!('perLinkAmount' in data) || (data.perLinkAmount is number && data.perLinkAmount >= 0 && data.perLinkAmount <= 10000)) &&
         reqNum(data, 'minWithdrawalLimit', 0, 1000000) &&
         reqStr(data, 'weeklyPayoutDay', 1, 30) &&
         reqStr(data, 'weeklyPayoutTime', 1, 40) &&
@@ -149,6 +151,7 @@ service cloud.firestore {
           'uid', 'userCode', 'fullName', 'email', 'phone', 'photoUrl', 'role',
           'referralCode', 'referredByUid', 'referredByCode',
           'trainingVerified', 'trainingStatus', 'activePlanPages', 'activePlanPurchaseId',
+          'assignedPageName', 'assignedPageNameId',
           'accountStatus', 'createdAt', 'updatedAt'
         ]) &&
         reqStr(data, 'uid', 1, 128) &&
@@ -165,7 +168,27 @@ service cloud.firestore {
         data.trainingStatus in ['not_purchased', 'pending', 'verified', 'revoked'] &&
         (!('activePlanPages' in data) || data.activePlanPages in [0, 50, 100, 150]) &&
         optStr(data, 'activePlanPurchaseId', 128) &&
+        optStr(data, 'assignedPageName', 120) &&
+        optStr(data, 'assignedPageNameId', 128) &&
         data.accountStatus in ['active', 'suspended'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAssignedNamePoolItem(data) {
+      return data.keys().hasAll(['name', 'normalizedKey', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'name', 'normalizedKey', 'status',
+          'assignedToUid', 'assignedToEmail', 'assignedToName', 'assignedToCode',
+          'createdAt', 'updatedAt'
+        ]) &&
+        reqStr(data, 'name', 1, 120) &&
+        reqStr(data, 'normalizedKey', 1, 128) &&
+        data.status in ['available', 'assigned'] &&
+        optStr(data, 'assignedToUid', 128) &&
+        optStr(data, 'assignedToEmail', 200) &&
+        optStr(data, 'assignedToName', 120) &&
+        optStr(data, 'assignedToCode', 32) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -638,6 +661,15 @@ service cloud.firestore {
               (
                 existing().trainingVerified == true &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['activePlanPages', 'activePlanPurchaseId', 'updatedAt'])
+              ) ||
+              // Action 4: Atomically claim a random name from assigned_name_pool once upon purchase
+              (
+                (!('assignedPageName' in existing()) || existing().assignedPageName == '') &&
+                reqStr(incoming(), 'assignedPageName', 1, 120) &&
+                reqStr(incoming(), 'assignedPageNameId', 1, 128) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['assignedPageName', 'assignedPageNameId', 'updatedAt']) &&
+                getAfter(/databases/$(database)/documents/assigned_name_pool/$(incoming().assignedPageNameId)).data.assignedToUid == request.auth.uid &&
+                getAfter(/databases/$(database)/documents/assigned_name_pool/$(incoming().assignedPageNameId)).data.name == incoming().assignedPageName
               )
             )
           )
@@ -1047,6 +1079,45 @@ service cloud.firestore {
         incoming().changedBy == request.auth.uid &&
         incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    match /assigned_name_pool/{nameId} {
+      allow get: if isValidId(nameId) && isSignedIn() && (
+        existing().status == 'available' ||
+        existing().assignedToUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.status == 'available' ||
+          resource.data.assignedToUid == request.auth.uid
+        )
+      );
+      allow create: if isValidId(nameId) &&
+        isVerified() &&
+        isAdmin() &&
+        isValidAssignedNamePoolItem(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(nameId) &&
+        isVerified() &&
+        isValidAssignedNamePoolItem(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'available' &&
+            incoming().status == 'assigned' &&
+            incoming().name == existing().name &&
+            incoming().normalizedKey == existing().normalizedKey &&
+            incoming().assignedToUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedToUid', 'assignedToEmail', 'assignedToName', 'assignedToCode', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(nameId) && isVerified() && isAdmin();
     }
   }
 }

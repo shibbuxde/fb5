@@ -44,6 +44,49 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function isOfflineOrTransientFirestoreError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const message = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    code.includes('unavailable') ||
+    code.includes('deadline-exceeded') ||
+    message.includes('client is offline') ||
+    message.includes('could not reach cloud firestore backend') ||
+    message.includes('target id already exists') ||
+    message.includes('network') ||
+    message.includes('unavailable')
+  );
+}
+
+export function extractFriendlyFirestoreError(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  let inner = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed && typeof parsed.error === 'string') {
+      inner = parsed.error;
+    }
+  } catch {
+    // Not JSON; keep raw message
+  }
+  const lower = inner.toLowerCase();
+  if (
+    lower.includes('client is offline') ||
+    lower.includes('unavailable') ||
+    lower.includes('backend') ||
+    lower.includes('target id already exists')
+  ) {
+    return 'Unable to sync with the database right now. Please check your internet connection and tap Retry.';
+  }
+  if (lower.includes('permission') || lower.includes('insufficient')) {
+    return 'Access permission check failed. Please sign out and sign in again.';
+  }
+  return inner || fallback;
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,

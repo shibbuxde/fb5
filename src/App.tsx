@@ -3,7 +3,7 @@ import { AppShell } from './components/AppShell';
 import { AuthScreen } from './components/AuthScreen';
 import { ToastStack } from './components/CommonUI';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { TrainingGateView } from './components/TrainingGateView';
+import { PaymentPageView, TrainingVideoView } from './components/TrainingGateView';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { AffiliateProgramView } from './components/user/AffiliateAndReferralsView';
 import { EarningsSalaryPayoutView } from './components/user/EarningsSalaryPayoutView';
@@ -18,6 +18,9 @@ function PlatformRouter() {
     firebaseUser,
     authReady,
     initializingProfile,
+    profileSyncError,
+    retryProfileSync,
+    handleLogout,
     userProfile,
     isAdmin,
     portalMode,
@@ -28,12 +31,12 @@ function PlatformRouter() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-pink-50 to-rose-50 flex items-center justify-center p-6">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-violet-700 text-white font-bold text-sm flex items-center justify-center">
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 via-fuchsia-600 to-rose-600 text-white font-bold text-sm flex items-center justify-center shadow-md">
             FE
           </div>
-          <div className="text-sm font-medium text-slate-600">Connecting to Facebook Earner...</div>
+          <div className="text-sm font-semibold text-slate-700">Connecting to Facebook Earner...</div>
         </div>
       </div>
     );
@@ -50,19 +53,44 @@ function PlatformRouter() {
 
   if (initializingProfile || !userProfile) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-xl px-8 py-6 text-center space-y-2">
-          <div className="text-sm font-bold text-slate-900">Setting up your workspace</div>
-          <div className="text-xs text-slate-500">
-            Syncing your unique User ID, wallet, and live settings...
-          </div>
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-pink-50 to-rose-50 flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white border border-blue-200 rounded-2xl px-8 py-6 text-center space-y-4 shadow-sm">
+          {profileSyncError && !initializingProfile ? (
+            <>
+              <div className="text-base font-bold text-slate-900">Unable to reach server</div>
+              <div className="text-xs text-slate-600 leading-relaxed">{profileSyncError}</div>
+              <div className="flex items-center justify-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void retryProfileSync()}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-rose-600 text-white text-xs font-semibold shadow-sm hover:opacity-95 transition"
+                >
+                  Retry Connection
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold hover:bg-slate-100 transition"
+                >
+                  Sign Out
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-sm font-bold text-slate-900">Setting up your workspace</div>
+              <div className="text-xs text-slate-500">
+                Syncing your unique User ID, wallet, and live settings...
+              </div>
+            </>
+          )}
         </div>
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
       </div>
     );
   }
 
-  // Secure Admin Panel Mode
+  // Vibrant Violet-Pink Admin Panel Mode
   if (isAdmin && portalMode === 'admin') {
     return (
       <>
@@ -72,24 +100,16 @@ function PlatformRouter() {
     );
   }
 
-  // Mandatory Paid Training Access Gate until verified by Admin
-  if (!userProfile.trainingVerified) {
-    return (
-      <>
-        <TrainingGateView isLockedGate />
-        <ToastStack toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
-
-  // Main Verified User Portal
+  // Simple, Direct User Portal (Land directly on Dashboard with Photo Upload + Payment + 50/100/150 Blocks)
   return (
     <>
       <AppShell>
         {userView === 'dashboard' ? (
           <UserDashboardView />
+        ) : userView === 'payment' ? (
+          <PaymentPageView />
         ) : userView === 'training' ? (
-          <TrainingGateView />
+          <TrainingVideoView />
         ) : userView === 'work-plans' ? (
           <WorkPlansView />
         ) : userView === 'active-pages' ? (

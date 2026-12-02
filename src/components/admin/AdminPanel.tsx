@@ -1,29 +1,26 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowLeft,
-  BookOpen,
-  Briefcase,
-  CalendarCheck2,
-  HelpCircle,
-  IndianRupee,
   LayoutDashboard,
+  Link2,
   LogOut,
   Settings,
   Shield,
+  Sparkles,
+  Users,
   Wallet,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AdminNavView } from '../../types';
+import { computeAdminGmailAnalytics } from './adminAnalytics';
+import { AdminNamePoolTab } from './AdminNamePoolTab';
 import {
   AdminOverviewTab,
-  AdminTrainingTab,
-  AdminWeeklyVerificationTab,
   AdminWorkTab,
 } from './AdminOperationsTabs';
 import {
   AdminSalaryAffiliateTab,
   AdminSettingsTab,
-  AdminSupportTab,
   AdminWalletPayoutsTab,
 } from './AdminFinanceAndSettingsTabs';
 import { useAdminData } from './useAdminData';
@@ -31,183 +28,178 @@ import { useAdminData } from './useAdminData';
 interface NavItem {
   id: AdminNavView;
   label: string;
-  shortDesc: string;
+  helper: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const ADMIN_NAV_GROUPS: { group: string; items: NavItem[] }[] = [
+const SIMPLE_ADMIN_NAV: NavItem[] = [
   {
-    group: 'Daily Operations',
-    items: [
-      {
-        id: 'overview',
-        label: 'Dashboard',
-        shortDesc: 'Action queue & key numbers',
-        icon: LayoutDashboard,
-      },
-      {
-        id: 'training',
-        label: 'Training & Payments',
-        shortDesc: 'Verify fees & manage course',
-        icon: BookOpen,
-      },
-      {
-        id: 'work',
-        label: 'FB Pages & Tasks',
-        shortDesc: 'Approve links & daily proofs',
-        icon: Briefcase,
-      },
-      {
-        id: 'weekly-verification',
-        label: '7th-Day Audit',
-        shortDesc: 'Confirm pages & credit weekly pay',
-        icon: CalendarCheck2,
-      },
-    ],
+    id: 'overview',
+    label: 'Dashboard',
+    helper: 'Today links, active 50+ & graphs',
+    icon: LayoutDashboard,
   },
   {
-    group: 'Finance & Users',
-    items: [
-      {
-        id: 'wallet-payouts',
-        label: 'Withdrawals & Wallets',
-        shortDesc: 'Pay requests & adjust balances',
-        icon: Wallet,
-      },
-      {
-        id: 'salary-affiliate',
-        label: 'Salary & Affiliates',
-        shortDesc: 'Estimates, referrals & rates',
-        icon: IndianRupee,
-      },
-      {
-        id: 'support',
-        label: 'Support Tickets',
-        shortDesc: 'Reply to creator questions',
-        icon: HelpCircle,
-      },
-    ],
+    id: 'work',
+    label: 'Links & Gmails',
+    helper: 'Kis Gmail se kitna link submit hua',
+    icon: Link2,
   },
   {
-    group: 'Platform Setup',
-    items: [
-      {
-        id: 'settings',
-        label: 'Settings & QR Code',
-        shortDesc: 'UPI QR, prices & payout rules',
-        icon: Settings,
-      },
-    ],
+    id: 'name-pool',
+    label: 'Name Pool (1000+)',
+    helper: 'Bulk ChatGPT names upload & random user assignment',
+    icon: Sparkles,
+  },
+  {
+    id: 'salary-affiliate',
+    label: 'Gmail Referrals',
+    helper: 'Kis Gmail ke neeche kitne Gmail jude',
+    icon: Users,
+  },
+  {
+    id: 'wallet-payouts',
+    label: 'Payments & Payouts',
+    helper: 'UTR verify, withdrawals & wallets',
+    icon: Wallet,
+  },
+  {
+    id: 'settings',
+    label: 'Settings & Videos',
+    helper: 'QR code, rates, training & support',
+    icon: Settings,
   },
 ];
-
-const FLAT_NAV = ADMIN_NAV_GROUPS.flatMap((g) => g.items);
 
 export function AdminPanel() {
   const { isAdmin, adminView, setAdminView, setPortalMode, userProfile, handleLogout } = useApp();
   const data = useAdminData(isAdmin);
 
+  const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
+
   if (!isAdmin) return null;
 
-  const pendingCounts: Partial<Record<AdminNavView, number>> = {
-    training: data.trainingPurchases.filter((t) => t.status === 'pending').length,
-    work:
-      data.facebookPages.filter((p) => p.status === 'Pending Approval').length +
-      data.planPurchases.filter((p) => p.paymentStatus === 'pending').length +
-      data.dailySubmissions.filter(
-        (d) => d.status === 'Task Submitted' || d.status === 'Pending Verification',
-      ).length,
-    'weekly-verification': data.weeklyVerifications.filter((v) => v.status === 'requested').length,
-    'wallet-payouts': data.withdrawalRequests.filter(
-      (w) => w.status !== 'Paid' && w.status !== 'Rejected',
-    ).length,
-    support: data.supportTickets.filter((s) => s.status === 'Open').length,
+  const pendingPaymentsCount =
+    data.trainingPurchases.filter((t) => t.status === 'pending').length +
+    data.withdrawalRequests.filter((w) => w.status !== 'Paid' && w.status !== 'Rejected').length +
+    data.weeklyVerifications.filter((v) => v.status === 'requested').length;
+
+  const pendingLinksCount = data.facebookPages.filter((p) => p.status === 'Pending Approval').length;
+  const openTicketsCount = data.supportTickets.filter((s) => s.status === 'Open').length;
+  const assignedUsersCount = data.users.filter((u) => Boolean(u.assignedPageName?.trim())).length;
+
+  const badgeByNav: Partial<Record<AdminNavView, number>> = {
+    work: pendingLinksCount,
+    'name-pool': assignedUsersCount,
+    'salary-affiliate': analytics.totalReferralsCount,
+    'wallet-payouts': pendingPaymentsCount,
+    settings: openTicketsCount,
   };
 
-  const currentNav = FLAT_NAV.find((n) => n.id === adminView) || FLAT_NAV[0];
+  // Map legacy adminView values cleanly into our simplified 5-tab structure
+  const effectiveView: AdminNavView =
+    adminView === 'training' || adminView === 'weekly-verification'
+      ? 'wallet-payouts'
+      : adminView === 'support'
+        ? 'settings'
+        : adminView;
+
+  const currentNav = SIMPLE_ADMIN_NAV.find((n) => n.id === effectiveView) || SIMPLE_ADMIN_NAV[0];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 bg-white border-r border-slate-200 flex-col shrink-0 sticky top-0 h-screen">
-        <div className="h-16 px-5 border-b border-slate-200 flex items-center gap-2.5 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-violet-700 flex items-center justify-center text-white shrink-0">
-            <Shield className="w-4 h-4" />
+    <div className="min-h-screen bg-[#faf5ff] flex flex-col lg:flex-row">
+      {/* Desktop Left Sidebar — Vibrant Violet-Pink Theme */}
+      <aside className="hidden lg:flex lg:w-68 bg-white border-r-2 border-violet-100 flex-col shrink-0 sticky top-0 h-screen shadow-xs">
+        <div className="h-16 px-5 bg-gradient-to-r from-violet-700 via-fuchsia-600 to-pink-600 flex items-center gap-3 shrink-0 text-white">
+          <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+            <Shield className="w-4 h-4 text-white" />
           </div>
-          <span className="text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
-            Facebook Earner
-          </span>
+          <div className="min-w-0">
+            <div className="text-sm font-extrabold tracking-tight truncate">Facebook Earner</div>
+            <div className="text-[10px] font-semibold text-white/85">Admin Panel</div>
+          </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-          {ADMIN_NAV_GROUPS.map((section) => (
-            <div key={section.group}>
-              <div className="px-3 mb-2 text-xs font-medium text-slate-400">
-                {section.group}
-              </div>
-              <div className="space-y-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = adminView === item.id;
-                  const badge = pendingCounts[item.id] || 0;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setAdminView(item.id)}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors whitespace-nowrap ${
-                        active
-                          ? 'bg-violet-50 text-violet-800 font-semibold'
-                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Icon
-                          className={`w-4 h-4 shrink-0 ${
-                            active ? 'text-violet-700' : 'text-slate-400'
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {badge > 0 ? (
-                        <span className="font-mono tabular-nums text-xs font-bold text-violet-700 shrink-0">
-                          {badge}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
+        {/* Today Quick Pulse Strip inside Sidebar */}
+        <div className="p-3.5 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-pink-50 grid grid-cols-2 gap-2 text-center">
+          <div className="bg-white border border-violet-200/80 rounded-xl p-2">
+            <div className="text-[10px] font-bold text-violet-700">Today Links</div>
+            <div className="text-base font-extrabold font-mono tabular-nums text-slate-900">
+              {analytics.todayLinks.length}
             </div>
-          ))}
+          </div>
+          <div className="bg-white border border-pink-200/80 rounded-xl p-2">
+            <div className="text-[10px] font-bold text-pink-600">Active (50+)</div>
+            <div className="text-base font-extrabold font-mono tabular-nums text-pink-600">
+              {analytics.activeUsersToday.length}
+            </div>
+          </div>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
+          {SIMPLE_ADMIN_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = effectiveView === item.id;
+            const badge = badgeByNav[item.id] || 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setAdminView(item.id)}
+                className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-sm rounded-xl transition-all whitespace-nowrap ${
+                  active
+                    ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white font-bold shadow-sm'
+                    : 'text-slate-700 hover:bg-violet-50 hover:text-violet-800 font-semibold'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-violet-600'}`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {badge > 0 ? (
+                  <span
+                    className={`font-mono tabular-nums text-xs font-extrabold px-1.5 py-0.5 rounded-md shrink-0 ${
+                      active ? 'bg-white/20 text-white' : 'bg-pink-100 text-pink-700'
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 truncate">
-          Signed in as <span className="font-medium text-slate-700">{userProfile?.email}</span>
+        <div className="p-4 border-t border-violet-100 text-xs text-slate-500 truncate bg-violet-50/40">
+          Admin: <span className="font-bold text-violet-800">{userProfile?.email}</span>
         </div>
       </aside>
 
       {/* Right Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean Contextual Top Bar */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-sm min-w-0">
-            <span className="text-slate-400 font-medium hidden sm:inline whitespace-nowrap">
-              Admin
-            </span>
-            <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
-              /
-            </span>
-            <span className="font-semibold text-slate-900 truncate whitespace-nowrap">
-              {currentNav.label}
-            </span>
+        {/* Top Bar — Vibrant Violet-Pink Accents */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-violet-100 px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="lg:hidden w-8 h-8 rounded-xl bg-gradient-to-r from-violet-600 to-pink-600 flex items-center justify-center text-white shrink-0">
+              <Shield className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                {currentNav.label}
+              </div>
+              <div className="text-[11px] text-violet-600 font-medium hidden sm:block truncate">
+                {currentNav.helper}
+              </div>
+            </div>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setPortalMode('user')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-violet-800 bg-violet-50 hover:bg-violet-100 border border-violet-200 rounded-xl transition-colors whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               User View
@@ -215,7 +207,7 @@ export function AdminPanel() {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-pink-700 bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-xl transition-colors whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
               Logout
@@ -224,29 +216,27 @@ export function AdminPanel() {
         </header>
 
         {/* Mobile / Tablet Compact Nav Strip */}
-        <div className="lg:hidden bg-white border-b border-slate-200 px-3 py-2 overflow-x-auto">
+        <div className="lg:hidden bg-white border-b border-violet-100 px-3 py-2 overflow-x-auto">
           <div className="flex items-center gap-1.5">
-            {FLAT_NAV.map((item) => {
+            {SIMPLE_ADMIN_NAV.map((item) => {
               const Icon = item.icon;
-              const active = adminView === item.id;
-              const badge = pendingCounts[item.id] || 0;
+              const active = effectiveView === item.id;
+              const badge = badgeByNav[item.id] || 0;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setAdminView(item.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-xl whitespace-nowrap shrink-0 transition-all ${
                     active
-                      ? 'bg-violet-50 text-violet-800 font-semibold'
-                      : 'text-slate-600 hover:bg-slate-50 font-medium'
+                      ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white font-bold'
+                      : 'text-slate-700 hover:bg-violet-50 font-semibold'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-violet-700' : 'text-slate-400'}`} />
+                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-violet-600'}`} />
                   <span>{item.label}</span>
                   {badge > 0 ? (
-                    <span className="font-mono tabular-nums font-bold text-violet-700">
-                      ({badge})
-                    </span>
+                    <span className="font-mono tabular-nums font-bold">({badge})</span>
                   ) : null}
                 </button>
               );
@@ -254,28 +244,24 @@ export function AdminPanel() {
           </div>
         </div>
 
-        {/* Focused Workspace Viewport */}
-        <main className="flex-1 min-w-0 p-5 sm:p-8 max-w-[1280px] w-full mx-auto">
+        {/* Main Workspace Viewport */}
+        <main className="flex-1 min-w-0 p-4 sm:p-7 max-w-[1320px] w-full mx-auto">
           {data.loading ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
+            <div className="bg-white border-2 border-violet-100 rounded-2xl p-10 text-center text-sm font-semibold text-violet-700">
               Loading live platform data...
             </div>
-          ) : adminView === 'overview' ? (
+          ) : effectiveView === 'overview' ? (
             <AdminOverviewTab data={data} />
-          ) : adminView === 'training' ? (
-            <AdminTrainingTab data={data} />
-          ) : adminView === 'work' ? (
+          ) : effectiveView === 'work' ? (
             <AdminWorkTab data={data} />
-          ) : adminView === 'weekly-verification' ? (
-            <AdminWeeklyVerificationTab data={data} />
-          ) : adminView === 'salary-affiliate' ? (
+          ) : effectiveView === 'name-pool' ? (
+            <AdminNamePoolTab data={data} />
+          ) : effectiveView === 'salary-affiliate' ? (
             <AdminSalaryAffiliateTab data={data} />
-          ) : adminView === 'wallet-payouts' ? (
+          ) : effectiveView === 'wallet-payouts' ? (
             <AdminWalletPayoutsTab data={data} />
-          ) : adminView === 'settings' ? (
-            <AdminSettingsTab />
           ) : (
-            <AdminSupportTab data={data} />
+            <AdminSettingsTab data={data} />
           )}
         </main>
       </div>

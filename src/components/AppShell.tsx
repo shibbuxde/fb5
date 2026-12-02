@@ -1,23 +1,17 @@
 import React, { useState } from 'react';
 import {
   Bell,
-  BookOpen,
-  Briefcase,
-  CalendarClock,
   CheckCheck,
-  FileSpreadsheet,
-  HelpCircle,
-  IndianRupee,
+  CreditCard,
   LayoutDashboard,
   LogOut,
-  MoreVertical,
+  Menu,
+  PlayCircle,
   Share2,
   Shield,
-  TrendingUp,
   User,
   Users,
   Wallet,
-  ArrowUpRight,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -25,20 +19,48 @@ import { markNotificationRead } from '../lib/firestoreService';
 import { formatINR, formatTimestamp } from '../lib/utils';
 import type { UserNavView } from '../types';
 
-const SIDEBAR_ITEMS: { id: UserNavView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'training', label: 'Training', icon: BookOpen },
-  { id: 'work-plans', label: 'Work Plans', icon: Briefcase },
-  { id: 'active-pages', label: 'My Active Pages', icon: FileSpreadsheet },
-  { id: 'affiliate', label: 'Affiliate Program', icon: Share2 },
-  { id: 'referrals', label: 'My Referrals', icon: Users },
-  { id: 'earnings', label: 'My Earnings', icon: TrendingUp },
-  { id: 'monthly-salary', label: 'Monthly Salary', icon: IndianRupee },
-  { id: 'weekly-payout', label: 'Weekly Payout', icon: CalendarClock },
-  { id: 'wallet', label: 'Wallet', icon: Wallet },
-  { id: 'withdrawal', label: 'Withdrawal', icon: ArrowUpRight },
-  { id: 'profile', label: 'Profile Settings', icon: User },
-  { id: 'support', label: 'Support', icon: HelpCircle },
+const SIDEBAR_ITEMS: {
+  id: UserNavView;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  accent: string;
+}[] = [
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    icon: LayoutDashboard,
+    accent: 'from-blue-600 to-indigo-600',
+  },
+  {
+    id: 'payment',
+    label: 'Payment',
+    icon: CreditCard,
+    accent: 'from-pink-600 to-rose-600',
+  },
+  {
+    id: 'affiliate',
+    label: 'Affiliate',
+    icon: Share2,
+    accent: 'from-blue-600 to-pink-600',
+  },
+  {
+    id: 'referrals',
+    label: 'My Referrals',
+    icon: Users,
+    accent: 'from-fuchsia-600 to-pink-600',
+  },
+  {
+    id: 'training',
+    label: 'Training Video',
+    icon: PlayCircle,
+    accent: 'from-rose-600 to-red-600',
+  },
+  {
+    id: 'wallet',
+    label: 'Wallet & Withdraw',
+    icon: Wallet,
+    accent: 'from-blue-600 to-cyan-600',
+  },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -69,11 +91,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     await Promise.all(unread.map((n) => markNotificationRead(n.id)));
   };
 
+  const isActiveView = (id: UserNavView) => {
+    if (id === 'wallet' && userView === 'withdrawal') return true;
+    if (id === 'dashboard' && (userView === 'work-plans' || userView === 'active-pages')) return true;
+    return userView === id;
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Top Header: Left Three-Dot Menu | Center Violet Button | Right Wallet + Bell + Profile */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
-        {/* Left Side: Three-Dot Menu + Wordmark */}
+    <div className="min-h-screen bg-[#f3f6ff] flex flex-col">
+      {/* Top Vibrant Chatak Header: Brand | Payment Button | Top Wallet (Withdraw) | Profile */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-blue-100 h-16 px-4 sm:px-6 flex items-center justify-between gap-3 shadow-xs">
+        {/* Left: Menu + Brand */}
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
@@ -85,10 +113,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }
             }}
             aria-label="Toggle navigation menu"
-            title="Menu"
-            className="w-10 h-10 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-slate-700 transition-colors"
+            className="w-10 h-10 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 flex items-center justify-center text-blue-700 transition-colors"
           >
-            <MoreVertical className="w-5 h-5" />
+            <Menu className="w-5 h-5" />
           </button>
 
           <button
@@ -96,38 +123,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => handleSelectNav('dashboard')}
             className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
           >
-            <div className="w-8 h-8 rounded-lg bg-violet-700 flex items-center justify-center text-white font-bold text-xs">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 via-pink-600 to-rose-600 flex items-center justify-center text-white font-extrabold text-xs shadow-sm">
               FE
             </div>
-            <span className="text-base font-bold tracking-tight text-slate-900 hidden sm:inline">
+            <span className="text-base font-extrabold tracking-tight bg-gradient-to-r from-blue-700 via-pink-600 to-rose-600 bg-clip-text text-transparent hidden sm:inline">
               Facebook Earner
             </span>
           </button>
         </div>
 
-        {/* Center: Signature Violet Main Section Button */}
-        <div className="flex items-center justify-center">
+        {/* Right: Payment Button + Prominent Top Wallet (Withdraw) + Bell + Admin + Profile */}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          {/* Direct Payment Page Button */}
           <button
             type="button"
-            onClick={() => handleSelectNav('work-plans')}
-            className="inline-flex items-center gap-2 px-4 sm:px-6 py-2 text-xs sm:text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0"
+            onClick={() => handleSelectNav('payment')}
+            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-700 hover:to-rose-700 rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0"
           >
-            <Briefcase className="w-4 h-4 shrink-0" />
-            <span>Facebook Work Hub</span>
+            <CreditCard className="w-4 h-4 shrink-0" />
+            <span>Payment</span>
           </button>
-        </div>
 
-        {/* Right Side: Wallet Available Balance + Notifications + Profile Icon */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* Top Wallet Balance & Direct Withdraw */}
           <button
             type="button"
             onClick={() => handleSelectNav('wallet')}
-            className="inline-flex items-center gap-2 px-3 py-2 bg-slate-50 hover:bg-violet-50 border border-slate-200 hover:border-violet-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            title="Open Wallet Dashboard"
+            className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0"
+            title="Open Wallet & Withdraw"
           >
-            <Wallet className="w-4 h-4 text-violet-700 shrink-0" />
-            <span className="text-xs font-medium text-slate-600 hidden sm:inline">Wallet</span>
-            <span className="text-xs sm:text-sm font-bold font-mono tabular-nums text-slate-900">
+            <Wallet className="w-4 h-4 shrink-0" />
+            <span className="text-xs font-semibold hidden md:inline">Wallet</span>
+            <span className="text-xs sm:text-sm font-extrabold font-mono tabular-nums">
               {formatINR(wallet.availableBalance)}
             </span>
           </button>
@@ -138,19 +164,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setNotifOpen((v) => !v)}
               aria-label="Notifications"
-              className="relative w-10 h-10 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-slate-700 transition-colors"
+              className="relative w-10 h-10 rounded-xl border border-pink-200 bg-pink-50/70 hover:bg-pink-100 flex items-center justify-center text-pink-700 transition-colors"
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 ? (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-violet-700 text-white text-[10px] font-bold font-mono flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono flex items-center justify-center">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               ) : null}
             </button>
 
             {notifOpen ? (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-xl shadow-xl z-40 overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-blue-200 rounded-2xl shadow-xl z-40 overflow-hidden">
+                <div className="px-4 py-3 border-b border-blue-100 bg-gradient-to-r from-blue-50 to-pink-50 flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-900">
                     Notifications ({myNotifications.length})
                   </span>
@@ -159,42 +185,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <button
                         type="button"
                         onClick={handleMarkAllRead}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
                       >
                         <CheckCheck className="w-3.5 h-3.5" />
-                        Mark all read
+                        Mark read
                       </button>
                     ) : null}
                     <button
                       type="button"
                       onClick={() => setNotifOpen(false)}
-                      className="text-slate-400 hover:text-slate-700"
+                      className="text-slate-500 hover:text-slate-800"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
-                <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
                   {myNotifications.length === 0 ? (
                     <div className="p-6 text-center text-xs text-slate-500">
                       No notifications yet.
                     </div>
                   ) : (
-                    myNotifications.slice(0, 20).map((n) => (
+                    myNotifications.slice(0, 15).map((n) => (
                       <button
                         key={n.id}
                         type="button"
                         onClick={() => {
                           if (!n.read) markNotificationRead(n.id);
                         }}
-                        className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors ${
-                          n.read ? 'bg-white' : 'bg-violet-50/50'
+                        className={`w-full text-left px-4 py-3 hover:bg-blue-50/40 transition-colors ${
+                          n.read ? 'bg-white' : 'bg-pink-50/50'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-slate-900">{n.title}</span>
                           {!n.read ? (
-                            <span className="text-[10px] font-semibold text-violet-700">New</span>
+                            <span className="text-[10px] font-bold text-pink-600">New</span>
                           ) : null}
                         </div>
                         <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{n.message}</p>
@@ -209,24 +235,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
           </div>
 
-          {/* Admin Mode Button (visible strictly for Admin accounts) */}
+          {/* Admin Panel Switch (Strict Admin Only) */}
           {isAdmin ? (
             <button
               type="button"
               onClick={() => setPortalMode('admin')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-700 to-pink-600 hover:from-violet-800 hover:to-pink-700 rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0"
             >
               <Shield className="w-3.5 h-3.5" />
-              Admin Panel
+              Admin
             </button>
           ) : null}
 
-          {/* Right Side: User Profile Icon */}
+          {/* User Profile Photo Icon */}
           <button
             type="button"
             onClick={() => handleSelectNav('profile')}
-            title="Profile Settings"
-            className="w-10 h-10 rounded-lg border border-slate-200 hover:border-violet-300 overflow-hidden bg-violet-50 flex items-center justify-center shrink-0 transition-colors"
+            title="Profile & Photo"
+            className="w-10 h-10 rounded-xl border-2 border-blue-500 hover:border-pink-500 overflow-hidden bg-blue-50 flex items-center justify-center shrink-0 transition-colors"
           >
             {userProfile?.photoUrl ? (
               <img
@@ -236,56 +262,72 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="w-full h-full object-cover"
               />
             ) : (
-              <User className="w-4 h-4 text-violet-700" />
+              <User className="w-4 h-4 text-blue-700" />
             )}
           </button>
         </div>
       </header>
 
-      {/* Main Workspace Layout */}
+      {/* Main Workspace */}
       <div className="flex-1 flex min-h-0 relative">
-        {/* Desktop Sidebar (Exact 14 items including Logout) */}
+        {/* Clean Simplified Left Sidebar */}
         <aside
-          className={`hidden lg:flex flex-col bg-white border-r border-slate-200 transition-all duration-150 shrink-0 ${
+          className={`hidden lg:flex flex-col bg-white border-r border-blue-100 transition-all duration-150 shrink-0 ${
             sidebarOpen ? 'w-64' : 'w-0 overflow-hidden border-r-0'
           }`}
         >
-          <div className="p-4 border-b border-slate-100">
-            <div className="text-xs font-semibold text-slate-900 truncate">
-              {userProfile?.fullName}
-            </div>
-            <div className="text-[11px] font-mono text-slate-500 mt-0.5">
-              ID: {userProfile?.userCode} · Plan:{' '}
-              {userProfile?.activePlanPages ? `${userProfile.activePlanPages} Pages` : 'None'}
+          {/* User Identity Strip */}
+          <div className="p-4 border-b border-blue-100 bg-gradient-to-r from-blue-50/80 via-pink-50/50 to-rose-50/60">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl overflow-hidden border-2 border-blue-400 bg-white flex items-center justify-center shrink-0">
+                {userProfile?.photoUrl ? (
+                  <img
+                    src={userProfile.photoUrl}
+                    alt={userProfile.fullName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <User className="w-5 h-5 text-blue-600" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-900 truncate">
+                  {userProfile?.fullName}
+                </div>
+                <div className="text-[11px] font-mono text-blue-700 font-semibold truncate">
+                  {userProfile?.userCode}
+                </div>
+              </div>
             </div>
           </div>
 
-          <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
+          <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
             {SIDEBAR_ITEMS.map((item) => {
               const Icon = item.icon;
-              const active = userView === item.id;
+              const active = isActiveView(item.id);
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectNav(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition-all whitespace-nowrap ${
                     active
-                      ? 'bg-violet-50 text-violet-800 font-semibold'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? `bg-gradient-to-r ${item.accent} text-white font-bold shadow-sm`
+                      : 'text-slate-700 hover:bg-blue-50 hover:text-blue-800 font-semibold'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-violet-700' : 'text-slate-400'}`} />
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-blue-600'}`} />
                   <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
 
-            <div className="pt-2 mt-2 border-t border-slate-100">
+            <div className="pt-3 mt-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-rose-700 hover:bg-rose-50 rounded-lg transition-colors whitespace-nowrap"
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-bold text-rose-700 bg-rose-50/70 hover:bg-rose-100 rounded-xl transition-colors whitespace-nowrap"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
                 <span>Logout</span>
@@ -298,19 +340,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {mobileMenuOpen ? (
           <div className="lg:hidden fixed inset-0 z-40 flex">
             <div
-              className="fixed inset-0 bg-slate-900/40"
+              className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <div className="relative w-72 max-w-[82vw] bg-white h-full shadow-xl flex flex-col z-50">
-              <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="relative w-72 max-w-[82vw] bg-white h-full shadow-2xl flex flex-col z-50">
+              <div className="p-4 border-b border-blue-100 bg-gradient-to-r from-blue-600 via-pink-600 to-rose-600 text-white flex items-center justify-between">
                 <div>
-                  <div className="text-sm font-bold text-slate-900">{userProfile?.fullName}</div>
-                  <div className="text-xs font-mono text-slate-500">ID: {userProfile?.userCode}</div>
+                  <div className="text-sm font-bold">{userProfile?.fullName}</div>
+                  <div className="text-xs font-mono opacity-90">{userProfile?.userCode}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1.5 text-slate-500"
+                  className="p-1.5 text-white/90 hover:text-white"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -324,7 +366,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       setMobileMenuOpen(false);
                       setPortalMode('admin');
                     }}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg"
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-violet-700 to-pink-600 rounded-xl"
                   >
                     <Shield className="w-3.5 h-3.5" />
                     Switch to Admin Panel
@@ -332,17 +374,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               ) : null}
 
-              <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
+              <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
                 {SIDEBAR_ITEMS.map((item) => {
                   const Icon = item.icon;
-                  const active = userView === item.id;
+                  const active = isActiveView(item.id);
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => handleSelectNav(item.id)}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg ${
-                        active ? 'bg-violet-50 text-violet-800 font-semibold' : 'text-slate-600'
+                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl ${
+                        active
+                          ? `bg-gradient-to-r ${item.accent} text-white font-bold shadow-sm`
+                          : 'text-slate-700 hover:bg-blue-50 font-semibold'
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
@@ -350,11 +394,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </button>
                   );
                 })}
-                <div className="pt-2 mt-2 border-t border-slate-100">
+                <div className="pt-3 mt-3 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-rose-700 hover:bg-rose-50 rounded-lg"
+                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-xl"
                   >
                     <LogOut className="w-4 h-4 shrink-0" />
                     <span>Logout</span>
@@ -365,8 +409,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : null}
 
-        {/* Main Viewport */}
-        <main className="flex-1 min-w-0 p-5 sm:p-8 max-w-[1400px] w-full mx-auto">
+        {/* Main Content Viewport */}
+        <main className="flex-1 min-w-0 p-4 sm:p-7 max-w-[1320px] w-full mx-auto">
           {children}
         </main>
       </div>

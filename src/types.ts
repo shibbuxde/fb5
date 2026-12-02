@@ -64,6 +64,7 @@ export interface AdminSettings {
   plan50WeeklyCommission: number;
   plan100WeeklyCommission: number;
   plan150WeeklyCommission: number;
+  perLinkAmount: number;
   minWithdrawalLimit: number;
   weeklyPayoutDay: string;
   weeklyPayoutTime: string;
@@ -87,7 +88,22 @@ export interface UserProfile {
   trainingStatus: TrainingStatus;
   activePlanPages?: 0 | PlanPagesCount;
   activePlanPurchaseId?: string;
+  assignedPageName?: string;
+  assignedPageNameId?: string;
   accountStatus: 'active' | 'suspended';
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface AssignedNamePoolItem {
+  id: string;
+  name: string;
+  normalizedKey: string;
+  status: 'available' | 'assigned';
+  assignedToUid?: string;
+  assignedToEmail?: string;
+  assignedToName?: string;
+  assignedToCode?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -374,6 +390,7 @@ export interface PageActivityRecord {
 
 export type UserNavView =
   | 'dashboard'
+  | 'payment'
   | 'training'
   | 'work-plans'
   | 'active-pages'
@@ -391,6 +408,7 @@ export type AdminNavView =
   | 'overview'
   | 'training'
   | 'work'
+  | 'name-pool'
   | 'weekly-verification'
   | 'salary-affiliate'
   | 'wallet-payouts'

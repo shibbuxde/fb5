@@ -152,32 +152,26 @@ export function WalletAndWithdrawalView({
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="space-y-6">
+      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-pink-600 p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            {mode === 'wallet' ? 'Wallet & Payment Methods' : 'Withdrawal Requests'}
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            {mode === 'wallet' ? 'Wallet & Withdraw' : 'Withdrawal Requests'}
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Only Admin-verified weekly salary and affiliate commissions appear in Available Balance.
-            Payout window: {settings.weeklyPayoutDay} ({settings.weeklyPayoutTime}).
+          <p className="text-xs sm:text-sm text-white/90 mt-1">
+            Withdraw your verified wallet balance directly to your UPI ID or Bank Account. Min
+            withdrawal: {formatINR(settings.minWithdrawalLimit)}.
           </p>
         </div>
-        {mode === 'wallet' ? (
-          <button
-            type="button"
-            onClick={() => {
-              document.getElementById('withdrawal-request-section')?.scrollIntoView({ behavior: 'smooth' });
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <ArrowUpRight className="w-4 h-4" />
-            Request Withdrawal
-          </button>
-        ) : null}
+        <div className="shrink-0 bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-5 py-3 text-right">
+          <div className="text-[11px] font-semibold text-white/85">Available Balance</div>
+          <div className="text-2xl font-extrabold font-mono tabular-nums mt-0.5">
+            {formatINR(wallet.availableBalance)}
+          </div>
+        </div>
       </div>
 
-      {/* Complete 8-Metric Wallet Breakdown */}
+      {/* Wallet KPI Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <MetricCell
           label="Available Balance (Withdrawable)"

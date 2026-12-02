@@ -37,6 +37,7 @@
         "plan50WeeklyCommission": { "type": "number" },
         "plan100WeeklyCommission": { "type": "number" },
         "plan150WeeklyCommission": { "type": "number" },
+        "perLinkAmount": { "type": "number" },
         "minWithdrawalLimit": { "type": "number" },
         "weeklyPayoutDay": { "type": "string", "maxLength": 30 },
         "weeklyPayoutTime": { "type": "string", "maxLength": 40 },
@@ -65,11 +66,30 @@
         "trainingStatus": { "type": "string", "enum": ["not_purchased", "pending", "verified", "revoked"] },
         "activePlanPages": { "type": "number" },
         "activePlanPurchaseId": { "type": "string", "maxLength": 128 },
+        "assignedPageName": { "type": "string", "maxLength": 120 },
+        "assignedPageNameId": { "type": "string", "maxLength": 128 },
         "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "userCode", "fullName", "email", "role", "referralCode", "trainingVerified", "trainingStatus", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "AssignedNamePoolItem": {
+      "title": "AssignedNamePoolItem",
+      "description": "Bulk-uploaded Facebook page name from Admin pool randomly assigned to users upon purchase.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "normalizedKey": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["available", "assigned"] },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToEmail": { "type": "string", "maxLength": 200 },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "assignedToCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "normalizedKey", "status", "createdAt", "updatedAt"]
     },
     "ReferralCodeIndex": {
       "title": "ReferralCodeIndex",
@@ -470,6 +490,7 @@
     "/withdrawal_requests/{withdrawalId}": { "schema": { "$ref": "#/entities/WithdrawalRequest" }, "description": "User withdrawal requests and admin payout tracking" },
     "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User event notifications" },
     "/support_tickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "User support tickets" },
-    "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit trail logs" }
+    "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit trail logs" },
+    "/assigned_name_pool/{nameId}": { "schema": { "$ref": "#/entities/AssignedNamePoolItem" }, "description": "Admin bulk-uploaded page name pool randomly assigned to users on purchase" }
   }
 }

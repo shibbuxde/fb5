@@ -12,7 +12,9 @@ import {
   auth,
   isBootstrapAdminEmail,
   db,
+  extractFriendlyFirestoreError,
   handleFirestoreError,
+  isOfflineOrTransientFirestoreError,
   OperationType,
 } from '../lib/firebase';
 import { ensureUserInitialized } from '../lib/firestoreService';
@@ -44,6 +46,8 @@ interface AppContextValue {
   firebaseUser: FirebaseUser | null;
   authReady: boolean;
   initializingProfile: boolean;
+  profileSyncError: string | null;
+  retryProfileSync: () => Promise<void>;
   userProfile: UserProfile | null;
   isAdmin: boolean;
   portalMode: 'user' | 'admin';
@@ -103,6 +107,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [initializingProfile, setInitializingProfile] = useState(false);
+  const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
+  const [initializedUid, setInitializedUid] = useState<string | null>(null);
+  const [listenerEpoch, setListenerEpoch] = useState(0);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [portalMode, setPortalMode] = useState<'user' | 'admin'>('user');
   const [userView, setUserView] = useState<UserNavView>('dashboard');
@@ -127,6 +134,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const pendingSignupMetaRef = useRef<{ fullName?: string; referralCodeInput?: string }>({});
+  const syncInFlightUidRef = useRef<string | null>(null);
+  const listenerRetriesRef = useRef(0);
 
   const setPendingSignupMeta = useCallback(
     (meta: { fullName?: string; referralCodeInput?: string }) => {
@@ -163,12 +172,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const syncUserProfile = useCallback(
+    async (fbUser: FirebaseUser) => {
+      if (syncInFlightUidRef.current === fbUser.uid) return;
+      syncInFlightUidRef.current = fbUser.uid;
+      setInitializingProfile(true);
+      setProfileSyncError(null);
+      try {
+        const storedRef = sessionStorage.getItem('pw_pending_ref') || '';
+        const meta = pendingSignupMetaRef.current;
+        const initializedProfile = await ensureUserInitialized(fbUser, {
+          fullName: meta.fullName,
+          referralCodeInput: meta.referralCodeInput || storedRef,
+        });
+        setUserProfile((prev) => prev || initializedProfile);
+        setInitializedUid(fbUser.uid);
+        listenerRetriesRef.current = 0;
+        pendingSignupMetaRef.current = {};
+      } catch (err) {
+        console.error('Failed to initialize user profile:', err);
+        const friendly = extractFriendlyFirestoreError(
+          err,
+          'Unable to sync your profile with the database. Please try again.',
+        );
+        setProfileSyncError(friendly);
+        pushToast('error', 'Connection Issue', friendly);
+      } finally {
+        if (syncInFlightUidRef.current === fbUser.uid) {
+          syncInFlightUidRef.current = null;
+        }
+        setInitializingProfile(false);
+      }
+    },
+    [pushToast],
+  );
+
+  const retryProfileSync = useCallback(async () => {
+    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    await syncUserProfile(firebaseUser);
+  }, [firebaseUser, syncUserProfile]);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
       setAuthReady(true);
 
       if (!fbUser) {
+        syncInFlightUidRef.current = null;
+        listenerRetriesRef.current = 0;
+        setInitializedUid(null);
+        setProfileSyncError(null);
         setUserProfile(null);
         setWallet(EMPTY_WALLET);
         setPaymentMethod(null);
@@ -191,37 +244,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!fbUser.emailVerified) {
+        setInitializedUid(null);
+        setProfileSyncError(null);
         return;
       }
 
-      setInitializingProfile(true);
-      try {
-        const storedRef = sessionStorage.getItem('pw_pending_ref') || '';
-        const meta = pendingSignupMetaRef.current;
-        await ensureUserInitialized(fbUser, {
-          fullName: meta.fullName,
-          referralCodeInput: meta.referralCodeInput || storedRef,
-        });
-        pendingSignupMetaRef.current = {};
-      } catch (err) {
-        console.error('Failed to initialize user profile:', err);
-        pushToast(
-          'error',
-          'Account Sync Notice',
-          err instanceof Error ? err.message : 'Unable to sync profile with Firestore.',
-        );
-      } finally {
-        setInitializingProfile(false);
-      }
+      await syncUserProfile(fbUser);
     });
     return () => unsub();
-  }, [pushToast]);
+  }, [syncUserProfile]);
 
-  // Attach real-time Firestore listeners only when authenticated & email verified
+  // Auto-retry profile sync if the browser regains network connectivity
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    const handleOnline = () => {
+      if (firebaseUser?.emailVerified && !userProfile && profileSyncError && !initializingProfile) {
+        void syncUserProfile(firebaseUser);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [firebaseUser, userProfile, profileSyncError, initializingProfile, syncUserProfile]);
+
+  // Attach real-time Firestore listeners only AFTER profile initialization finishes
+  // to avoid competing getDoc + onSnapshot targets on the same user/wallet docs.
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || initializedUid !== firebaseUser.uid) return;
     const uid = firebaseUser.uid;
     const unsubs: Unsubscribe[] = [];
+    let retryTimer: number | null = null;
+
+    const handleListenerError = (error: unknown, op: OperationType, path: string) => {
+      if (isOfflineOrTransientFirestoreError(error)) {
+        console.warn(`Transient Firestore listener warning (${path}):`, error);
+        if (listenerRetriesRef.current < 2 && retryTimer === null) {
+          listenerRetriesRef.current += 1;
+          retryTimer = window.setTimeout(() => {
+            setListenerEpoch((n) => n + 1);
+          }, 1500);
+        }
+        return;
+      }
+      try {
+        handleFirestoreError(error, op, path);
+      } catch {
+        // Logged by handleFirestoreError; avoid uncaught exception inside SDK callback
+      }
+    };
 
     // 1. Global Admin Settings
     unsubs.push(
@@ -234,7 +302,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setSettings(DEFAULT_ADMIN_SETTINGS);
           }
         },
-        (error) => handleFirestoreError(error, OperationType.GET, 'admin_settings/global'),
+        (error) => handleListenerError(error, OperationType.GET, 'admin_settings/global'),
       ),
     );
 
@@ -245,9 +313,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           if (snap.exists()) {
             setUserProfile(snap.data() as UserProfile);
+            setProfileSyncError(null);
           }
         },
-        (error) => handleFirestoreError(error, OperationType.GET, `users/${uid}`),
+        (error) => handleListenerError(error, OperationType.GET, `users/${uid}`),
       ),
     );
 
@@ -260,7 +329,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setWallet(snap.data() as UserWallet);
           }
         },
-        (error) => handleFirestoreError(error, OperationType.GET, `wallets/${uid}`),
+        (error) => handleListenerError(error, OperationType.GET, `wallets/${uid}`),
       ),
     );
 
@@ -271,7 +340,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           setPaymentMethod(snap.exists() ? (snap.data() as PaymentMethod) : null);
         },
-        (error) => handleFirestoreError(error, OperationType.GET, `payment_methods/${uid}`),
+        (error) => handleListenerError(error, OperationType.GET, `payment_methods/${uid}`),
       ),
     );
 
@@ -286,7 +355,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'training_purchases'),
+        (error) => handleListenerError(error, OperationType.LIST, 'training_purchases'),
       ),
     );
 
@@ -301,7 +370,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'plan_purchases'),
+        (error) => handleListenerError(error, OperationType.LIST, 'plan_purchases'),
       ),
     );
 
@@ -315,7 +384,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => a.slotIndex - b.slotIndex);
           setMyPages(pages);
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'facebook_pages'),
+        (error) => handleListenerError(error, OperationType.LIST, 'facebook_pages'),
       ),
     );
 
@@ -330,7 +399,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'daily_instructions'),
+        (error) => handleListenerError(error, OperationType.LIST, 'daily_instructions'),
       ),
     );
 
@@ -345,7 +414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'daily_submissions'),
+        (error) => handleListenerError(error, OperationType.LIST, 'daily_submissions'),
       ),
     );
 
@@ -360,7 +429,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'weekly_verifications'),
+        (error) => handleListenerError(error, OperationType.LIST, 'weekly_verifications'),
       ),
     );
 
@@ -375,7 +444,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'weekly_salaries'),
+        (error) => handleListenerError(error, OperationType.LIST, 'weekly_salaries'),
       ),
     );
 
@@ -390,7 +459,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'affiliate_referrals'),
+        (error) => handleListenerError(error, OperationType.LIST, 'affiliate_referrals'),
       ),
     );
 
@@ -405,7 +474,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'weekly_commissions'),
+        (error) => handleListenerError(error, OperationType.LIST, 'weekly_commissions'),
       ),
     );
 
@@ -420,7 +489,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'wallet_transactions'),
+        (error) => handleListenerError(error, OperationType.LIST, 'wallet_transactions'),
       ),
     );
 
@@ -435,7 +504,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'withdrawal_requests'),
+        (error) => handleListenerError(error, OperationType.LIST, 'withdrawal_requests'),
       ),
     );
 
@@ -450,7 +519,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'notifications'),
+        (error) => handleListenerError(error, OperationType.LIST, 'notifications'),
       ),
     );
 
@@ -465,14 +534,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ),
           );
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'support_tickets'),
+        (error) => handleListenerError(error, OperationType.LIST, 'support_tickets'),
       ),
     );
 
     return () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
       unsubs.forEach((u) => u());
     };
-  }, [firebaseUser]);
+  }, [firebaseUser, initializedUid, listenerEpoch]);
 
   const isAdmin = Boolean(
     userProfile?.role === 'admin' ||
@@ -490,6 +562,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         authReady,
         initializingProfile,
+        profileSyncError,
+        retryProfileSync,
         userProfile,
         isAdmin,
         portalMode,

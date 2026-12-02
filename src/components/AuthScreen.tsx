@@ -180,65 +180,66 @@ export function AuthScreen() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 grid lg:grid-cols-12 items-stretch">
-      {/* Left Editorial Fintech Showcase */}
-      <div className="hidden lg:flex lg:col-span-6 bg-white border-r border-slate-200 flex-col justify-between p-12">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-pink-50 to-rose-50 grid lg:grid-cols-12 items-stretch">
+      {/* Left Vibrant Brand Showcase */}
+      <div className="hidden lg:flex lg:col-span-6 bg-gradient-to-br from-blue-700 via-fuchsia-600 to-rose-600 text-white flex-col justify-between p-12">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-violet-700 flex items-center justify-center text-white font-bold text-sm">
+            <div className="w-9 h-9 rounded-xl bg-white text-pink-600 flex items-center justify-center font-extrabold text-sm shadow-sm">
               FE
             </div>
-            <span className="text-lg font-bold tracking-tight text-slate-900">Facebook Earner</span>
+            <span className="text-lg font-extrabold tracking-tight text-white">Facebook Earner</span>
           </div>
 
           <div className="mt-10 max-w-lg">
-            <p className="text-xs font-semibold text-violet-700 mb-3">
-              Facebook Pages Operations · Direct Affiliate · Weekly Payouts
+            <p className="text-xs font-bold text-white/85 mb-3">
+              50 / 100 / 150 Page Management · Affiliate · Weekly Withdrawals
             </p>
-            <h1 className="text-4xl font-bold tracking-tight text-slate-900 leading-[1.15]">
-              Structured Facebook Page Work With Verified Weekly Payouts
+            <h1 className="text-4xl font-extrabold tracking-tight text-white leading-[1.15]">
+              Simple Facebook Page Management &amp; Weekly Earnings
             </h1>
-            <p className="text-sm text-slate-600 mt-4 leading-relaxed">
-              Manage 50, 100, or 150 unique Facebook Pages with daily Admin video guidelines,
-              database-enforced duplicate protection, transparent 7-day audits, and Bank or UPI
-              withdrawals.
+            <p className="text-sm text-white/90 mt-4 leading-relaxed">
+              Manage 50, 100, or 150 unique Facebook Pages, earn weekly salary and affiliate
+              commissions, watch training videos, and withdraw directly to your Bank or UPI.
             </p>
           </div>
 
-          <div className="mt-8 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[4/3] max-h-[300px] w-full">
+          <div className="mt-8 rounded-2xl overflow-hidden border-2 border-white/25 bg-white/10 aspect-[4/3] max-h-[280px] w-full shadow-lg">
             <img
               src={AUTH_SHOWCASE_IMAGE}
-              alt="Clean Facebook Earner creator operations workspace"
+              alt="Facebook Earner creator workspace"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-6 pt-8 border-t border-slate-200">
+        <div className="grid grid-cols-3 gap-6 pt-8 border-t border-white/20">
           <div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-900">₹5,500–₹18k</div>
-            <div className="text-xs text-slate-500 mt-0.5">Monthly Salary Plans</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-white">₹5,500–₹18k</div>
+            <div className="text-xs text-white/80 mt-0.5">Monthly Salary Plans</div>
           </div>
           <div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-900">7-Day Cycle</div>
-            <div className="text-xs text-slate-500 mt-0.5">Verified Weekly Credits</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-white">50 / 100 / 150</div>
+            <div className="text-xs text-white/80 mt-0.5">Page Management</div>
           </div>
           <div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-900">₹200–₹750</div>
-            <div className="text-xs text-slate-500 mt-0.5">Weekly Direct Affiliate</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-white">₹200–₹750</div>
+            <div className="text-xs text-white/80 mt-0.5">Weekly Affiliate</div>
           </div>
         </div>
       </div>
 
       {/* Right Authentication Form */}
       <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-7 sm:p-8">
+        <div className="w-full max-w-md bg-white border-2 border-blue-100 rounded-2xl p-7 sm:p-8 shadow-md">
           <div className="lg:hidden flex items-center gap-2.5 mb-6">
-            <div className="w-8 h-8 rounded-lg bg-violet-700 flex items-center justify-center text-white font-bold text-sm">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 via-pink-600 to-rose-600 flex items-center justify-center text-white font-extrabold text-sm">
               FE
             </div>
-            <span className="text-lg font-bold tracking-tight text-slate-900">Facebook Earner</span>
+            <span className="text-lg font-extrabold tracking-tight bg-gradient-to-r from-blue-700 via-pink-600 to-rose-600 bg-clip-text text-transparent">
+              Facebook Earner
+            </span>
           </div>
 
           {/* Segmented Tabs */}

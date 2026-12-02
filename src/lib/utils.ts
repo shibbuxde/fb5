@@ -62,6 +62,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   plan50WeeklyCommission: 200,
   plan100WeeklyCommission: 500,
   plan150WeeklyCommission: 750,
+  perLinkAmount: 1.5,
   minWithdrawalLimit: 500,
   weeklyPayoutDay: 'Sunday',
   weeklyPayoutTime: '10:00 AM - 08:00 PM IST',
@@ -69,6 +70,25 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   workInstructionsGlobal:
     '1. Upload ONLY the official Admin reference video assigned for today.\n2. Do not upload third-party, unrelated, or watermarked content.\n3. Submit your live Facebook post link inside the Daily Work tab before 11:30 PM IST.\n4. All 7 days of activity are audited on Day 7 before Weekly Salary and Affiliate Commission are credited to your Wallet.',
 };
+
+export function getPerLinkAmount(settings: AdminSettings): number {
+  return typeof settings.perLinkAmount === 'number' && Number.isFinite(settings.perLinkAmount)
+    ? Math.max(0, settings.perLinkAmount)
+    : 1.5;
+}
+
+export function getLinkApprovalBadge(status?: string): {
+  label: string;
+  tone: 'pending' | 'approved' | 'rejected';
+} {
+  if (status === 'Approved' || status === 'Work Active') {
+    return { label: 'Approved', tone: 'approved' };
+  }
+  if (status === 'Rejected' || status === 'Page Deactivated' || status === 'Work Discontinued') {
+    return { label: status === 'Rejected' ? 'Rejected' : status, tone: 'rejected' };
+  }
+  return { label: 'Pending', tone: 'pending' };
+}
 
 export function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -508,4 +528,50 @@ export async function compressImageToDataUrl(
 export function getReferralShareUrl(referralCode: string): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   return `${origin}/?ref=${encodeURIComponent(referralCode)}`;
+}
+
+/**
+ * Parses bulk name lists pasted from ChatGPT / Excel / Notepad (supports 1000+ names).
+ * Strips leading numbering ("1.", "1)", "001 -"), bullets ("-", "*", "•"), quotes, and deduplicates cleanly.
+ */
+export function parseBulkNameList(rawText: string): { id: string; name: string; normalizedKey: string }[] {
+  const hasNewlines = /\r?\n/.test(rawText.trim());
+  const rawItems = hasNewlines ? rawText.split(/\r?\n/) : rawText.split(/,|;/);
+  const seen = new Set<string>();
+  const results: { id: string; name: string; normalizedKey: string }[] = [];
+
+  for (const raw of rawItems) {
+    const cleaned = raw
+      .replace(/^\s*(?:\d+[\.\)\:\-\s]+|[\-\*\•\–\—\>]+\s*)/, '')
+      .replace(/^["'`]+|["'`]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+
+    if (cleaned.length < 2) continue;
+
+    const normalizedKey = cleaned.toLowerCase();
+    if (seen.has(normalizedKey)) continue;
+    seen.add(normalizedKey);
+
+    const slug = normalizedKey
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 48);
+
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < normalizedKey.length; i++) {
+      const c = normalizedKey.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+    }
+    const hashHex = `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+    const id = `nm_${slug || 'item'}_${hashHex}`;
+
+    results.push({ id, name: cleaned, normalizedKey });
+  }
+
+  return results;
 }
