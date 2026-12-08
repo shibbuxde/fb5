@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { formatINR, formatTimestamp, getPerLinkAmount, round2 } from '../../lib/utils';
+import { formatINR, formatTimestamp, getPerLinkAmount, isPlanPaymentRequired, round2 } from '../../lib/utils';
 import { EmptyState, MetricCell } from '../CommonUI';
 
 export function EarningsSalaryPayoutView({
@@ -19,7 +19,8 @@ export function EarningsSalaryPayoutView({
   const approvedLinksCount = myPages.filter(
     (p) => p.status === 'Work Active' || p.status === 'Approved',
   ).length;
-  const perLinkRate = getPerLinkAmount(settings);
+  const perLinkRate = getPerLinkAmount(settings, userProfile);
+  const paymentRequired = isPlanPaymentRequired(settings);
   const estimatedEarnings = round2(calcLinks * perLinkRate);
 
   return (
@@ -66,16 +67,19 @@ export function EarningsSalaryPayoutView({
       {/* Single Plan Rate Structure + Per-Link Earnings Calculator */}
       <div className="grid lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-          <h2 className="text-base font-bold text-slate-900">Unlimited Plan Rate Structure</h2>
+          <h2 className="text-base font-bold text-slate-900">
+            {paymentRequired ? 'Unlimited Plan Rate Structure' : 'Per-Link Rate Structure'}
+          </h2>
           <p className="text-xs text-slate-600">
-            Submit unique Facebook Page &amp; Facebook ID links under our single work plan. Every
-            approved link earns the live per-link rate with no minimum daily count required.
+            {paymentRequired
+              ? 'Submit unique Facebook Page & Facebook ID links under our single work plan. Every approved link earns the live per-link rate with no minimum daily count required.'
+              : 'Submit unique Facebook Page & Facebook ID links directly from your dashboard. Every approved link earns your live per-link rate with no minimum daily count required.'}
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-y border-slate-200 font-semibold text-slate-600">
-                  <th className="py-2.5 px-3">Work Plan</th>
+                  <th className="py-2.5 px-3">{paymentRequired ? 'Work Plan' : 'Submission Mode'}</th>
                   <th className="py-2.5 px-3 text-right">Link Limit</th>
                   <th className="py-2.5 px-3 text-right">Per-Link Rate</th>
                 </tr>
@@ -83,7 +87,7 @@ export function EarningsSalaryPayoutView({
               <tbody className="divide-y divide-slate-100">
                 <tr>
                   <td className="py-3 px-3 font-semibold text-slate-900">
-                    Unlimited Links Work Plan
+                    {paymentRequired ? 'Unlimited Links Work Plan' : 'Direct Link Submissions'}
                   </td>
                   <td className="py-3 px-3 text-right font-semibold text-fuchsia-700">Unlimited</td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-slate-900">

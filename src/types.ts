@@ -110,6 +110,7 @@ export interface AdminSettings {
   customerSupportTelegram?: string;
   telegramCardsConfig?: TelegramCardsConfig;
   planCardConfig?: PlanCardConfig;
+  requirePlanPayment?: boolean;
   updatedAt?: Timestamp | null;
 }
 
@@ -130,6 +131,7 @@ export interface UserProfile {
   activePlanPurchaseId?: string;
   assignedPageName?: string;
   assignedPageNameId?: string;
+  customPerLinkAmount?: number | null;
   accountStatus: 'active' | 'suspended';
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;

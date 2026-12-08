@@ -14,7 +14,14 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { enrollWorkPlan } from '../lib/firestoreService';
-import { compressImageToDataUrl, formatINR, formatTimestamp, getPerLinkAmount, getSinglePlanConfig } from '../lib/utils';
+import {
+  compressImageToDataUrl,
+  formatINR,
+  formatTimestamp,
+  getPerLinkAmount,
+  getSinglePlanConfig,
+  isPlanPaymentRequired,
+} from '../lib/utils';
 import { DefaultPaymentQrSvg, StatusText } from './CommonUI';
 import { TelegramSupportCards } from './user/ProfileAndSupportView';
 
@@ -46,7 +53,7 @@ export function PaymentPageView() {
   const isPending = !isVerified && Boolean(pendingPlan);
 
   const singlePlan = getSinglePlanConfig(settings);
-  const perLinkRate = getPerLinkAmount(settings);
+  const perLinkRate = getPerLinkAmount(settings, userProfile);
   const payableAmount = singlePlan.price;
   const isFreePlan = payableAmount <= 0;
 
@@ -165,29 +172,29 @@ export function PaymentPageView() {
       ) : null}
 
       {/* Single Plan Highlights Strip */}
-      <div className="bg-white border border-indigo-100 rounded-2xl p-5 shadow-xs">
-        <div className="grid sm:grid-cols-4 gap-3.5 text-xs">
-          <div className="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3.5">
-            <div className="text-slate-500 font-semibold">{singlePlan.card.feeCardLabel}</div>
-            <div className="text-lg font-extrabold font-mono tabular-nums text-indigo-700 mt-0.5">
+      <div className="bg-white border border-indigo-100 rounded-2xl p-4 sm:p-5 shadow-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5 text-xs">
+          <div className="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3 sm:p-3.5">
+            <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">{singlePlan.card.feeCardLabel}</div>
+            <div className="text-base sm:text-lg font-extrabold font-mono tabular-nums text-indigo-700 mt-0.5">
               {payableAmount > 0 ? formatINR(payableAmount) : singlePlan.card.feeCardFreeText}
             </div>
           </div>
-          <div className="rounded-xl bg-fuchsia-50/70 border border-fuchsia-100 p-3.5">
-            <div className="text-slate-500 font-semibold">{singlePlan.card.linksCardLabel}</div>
-            <div className="text-lg font-extrabold text-fuchsia-700 mt-0.5">
+          <div className="rounded-xl bg-fuchsia-50/70 border border-fuchsia-100 p-3 sm:p-3.5">
+            <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">{singlePlan.card.linksCardLabel}</div>
+            <div className="text-base sm:text-lg font-extrabold text-fuchsia-700 mt-0.5">
               {singlePlan.card.linksCardValue}
             </div>
           </div>
-          <div className="rounded-xl bg-blue-50/70 border border-blue-100 p-3.5">
-            <div className="text-slate-500 font-semibold">{singlePlan.card.perLinkCardLabel}</div>
-            <div className="text-lg font-extrabold font-mono tabular-nums text-blue-700 mt-0.5">
+          <div className="rounded-xl bg-blue-50/70 border border-blue-100 p-3 sm:p-3.5">
+            <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">{singlePlan.card.perLinkCardLabel}</div>
+            <div className="text-base sm:text-lg font-extrabold font-mono tabular-nums text-blue-700 mt-0.5">
               {formatINR(perLinkRate)}
             </div>
           </div>
-          <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3.5">
-            <div className="text-slate-500 font-semibold">{singlePlan.card.affiliateCardLabel}</div>
-            <div className="text-lg font-extrabold font-mono tabular-nums text-emerald-700 mt-0.5">
+          <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3 sm:p-3.5">
+            <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">{singlePlan.card.affiliateCardLabel}</div>
+            <div className="text-base sm:text-lg font-extrabold font-mono tabular-nums text-emerald-700 mt-0.5">
               {singlePlan.affiliateCommissionPercent}% ({formatINR(singlePlan.perApprovedPageCommission)}/pg)
             </div>
           </div>
@@ -208,10 +215,10 @@ export function PaymentPageView() {
                 src={settings.paymentQrImageUrl}
                 alt="Official UPI Payment QR Code"
                 referrerPolicy="no-referrer"
-                className="w-56 h-56 object-contain bg-white rounded-xl p-1"
+                className="w-48 h-48 sm:w-56 sm:h-56 object-contain bg-white rounded-xl p-1"
               />
             ) : (
-              <DefaultPaymentQrSvg className="w-56 h-56" />
+              <DefaultPaymentQrSvg className="w-48 h-48 sm:w-56 sm:h-56" />
             )}
           </div>
 
@@ -347,7 +354,7 @@ export function PaymentPageView() {
             <button
               type="submit"
               disabled={submitting || isVerified || isPending}
-              className="w-full py-3 text-sm font-extrabold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-sm transition-all"
+              className="w-full min-h-[48px] py-3 text-sm font-extrabold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-sm transition-all"
             >
               {isVerified
                 ? 'Unlimited Links Plan Verified & Active'
@@ -421,7 +428,8 @@ export function TrainingVideoView() {
 
   if (!userProfile) return null;
 
-  const isVerified = userProfile.trainingVerified;
+  const paymentRequired = isPlanPaymentRequired(settings);
+  const isVerified = !paymentRequired || userProfile.trainingVerified;
 
   return (
     <div className="space-y-6">
@@ -482,7 +490,7 @@ export function TrainingVideoView() {
                 href={mod.videoUrl || '#'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-pink-600 hover:from-blue-700 hover:to-pink-700 rounded-xl transition-all"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-pink-600 hover:from-blue-700 hover:to-pink-700 rounded-xl transition-all"
               >
                 <PlayCircle className="w-4 h-4" />
                 Watch Training Video
@@ -492,7 +500,7 @@ export function TrainingVideoView() {
               <button
                 type="button"
                 onClick={() => setUserView('payment')}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors"
               >
                 <Lock className="w-3.5 h-3.5" />
                 Complete Payment to Watch

@@ -110,14 +110,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-vibrant-canvas flex flex-col">
       {/* Vibrant Frosted Glass Top Header */}
-      <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-xl border-b border-indigo-100/90 h-16 px-4 sm:px-6 flex items-center justify-between gap-3 shadow-xs">
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-xl border-b border-indigo-100/90 h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 shadow-xs">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-blue-500 via-fuchsia-500 to-rose-500 opacity-75"
         />
 
-        {/* Left: Menu Toggle + Vibrant Gradient Wordmark (No FE Logo) */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Left: Menu Toggle + Vibrant Gradient Wordmark */}
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
           <motion.button
             type="button"
             whileHover={{ scale: 1.05 }}
@@ -130,7 +130,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }
             }}
             aria-label="Toggle navigation menu"
-            className="w-9 h-9 rounded-xl border border-indigo-200/80 bg-white/90 hover:bg-indigo-50 flex items-center justify-center text-indigo-700 transition-colors shadow-2xs"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-indigo-200/80 bg-white/90 hover:bg-indigo-50 flex items-center justify-center text-indigo-700 transition-colors shadow-2xs shrink-0"
           >
             <Menu className="w-4 h-4" />
           </motion.button>
@@ -140,16 +140,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             onClick={() => handleSelectNav('dashboard')}
-            className="text-left whitespace-nowrap shrink-0"
+            className="text-left min-w-0 truncate"
           >
-            <span className="text-base sm:text-lg font-extrabold tracking-tight bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 bg-clip-text text-transparent">
+            <span className="text-[15px] sm:text-lg font-extrabold tracking-tight bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 bg-clip-text text-transparent">
               Facebook Earner
             </span>
           </motion.button>
         </div>
 
         {/* Right: Currency Switch | Wallet | Notifications | Admin | Profile */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {/* INR / USD Currency Switch */}
           <div
             role="group"
@@ -188,10 +188,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             whileHover={{ y: -1, scale: 1.02 }}
             whileTap={{ scale: 0.96 }}
             onClick={() => handleSelectNav('wallet')}
-            className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:brightness-110 rounded-xl shadow-md shadow-indigo-500/25 transition-all whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 min-h-[38px] text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:brightness-110 rounded-xl shadow-md shadow-indigo-500/25 transition-all whitespace-nowrap shrink-0"
             title="Open Wallet & Withdraw"
           >
-            <Wallet className="w-4 h-4 text-cyan-200 shrink-0" />
+            <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-200 shrink-0 hidden sm:block" />
             <span className="text-xs font-medium text-blue-100 hidden md:inline">Wallet</span>
             <span className="text-xs sm:text-sm font-bold font-mono tabular-nums">
               {formatINR(wallet.availableBalance)}
@@ -206,7 +206,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               whileTap={{ scale: 0.94 }}
               onClick={() => setNotifOpen((v) => !v)}
               aria-label="Notifications"
-              className="relative w-9 h-9 rounded-xl border border-indigo-200/80 bg-white/90 hover:bg-indigo-50 flex items-center justify-center text-indigo-700 transition-colors shadow-2xs"
+              className="relative w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-indigo-200/80 bg-white/90 hover:bg-indigo-50 flex items-center justify-center text-indigo-700 transition-colors shadow-2xs"
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 ? (
@@ -218,13 +218,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <AnimatePresence>
               {notifOpen ? (
-                <motion.div
-                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                  className="absolute right-0 mt-2 w-80 sm:w-96 bg-white/95 backdrop-blur-xl border border-indigo-100 rounded-2xl shadow-2xl shadow-indigo-500/15 z-40 overflow-hidden"
-                >
+                <>
+                  <div
+                    className="fixed inset-0 z-30 sm:hidden bg-slate-950/20"
+                    onClick={() => setNotifOpen(false)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 bg-white/95 backdrop-blur-xl border border-indigo-100 rounded-2xl shadow-2xl shadow-indigo-500/15 z-40 overflow-hidden"
+                  >
                   <div className="h-1 bg-gradient-to-r from-blue-500 via-fuchsia-500 to-rose-500" />
                   <div className="px-4 py-3 border-b border-indigo-100/80 bg-gradient-to-r from-blue-50/70 via-fuchsia-50/50 to-rose-50/60 flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-900">
@@ -283,7 +288,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       ))
                     )}
                   </div>
-                </motion.div>
+                  </motion.div>
+                </>
               ) : null}
             </AnimatePresence>
           </div>
@@ -309,7 +315,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             whileTap={{ scale: 0.95 }}
             onClick={() => handleSelectNav('profile')}
             title="Profile & Photo"
-            className="w-9 h-9 rounded-xl p-[2px] bg-gradient-to-br from-blue-500 via-fuchsia-500 to-rose-500 shadow-sm shrink-0"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl p-[2px] bg-gradient-to-br from-blue-500 via-fuchsia-500 to-rose-500 shadow-sm shrink-0"
           >
             <div className="w-full h-full rounded-[10px] overflow-hidden bg-white flex items-center justify-center">
               {userProfile?.photoUrl ? (
@@ -453,7 +459,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
                 ) : null}
 
-                <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
+                <nav className="flex-1 overflow-y-auto p-3 space-y-1.5 pb-safe">
                   {SIDEBAR_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const active = isActiveView(item.id);
@@ -462,7 +468,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         key={item.id}
                         type="button"
                         onClick={() => handleSelectNav(item.id)}
-                        className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition-all ${
+                        className={`w-full min-h-[46px] flex items-center gap-3 px-3.5 py-3 text-sm rounded-xl transition-all ${
                           active
                             ? `${item.activeGradient} text-white font-semibold`
                             : 'text-slate-700 hover:bg-indigo-50/80 font-medium'
@@ -475,11 +481,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectNav('profile')}
+                    className={`w-full min-h-[46px] flex items-center gap-3 px-3.5 py-3 text-sm rounded-xl transition-all ${
+                      userView === 'profile'
+                        ? 'bg-gradient-to-r from-blue-600 to-fuchsia-600 text-white font-semibold shadow-sm'
+                        : 'text-slate-700 hover:bg-indigo-50/80 font-medium'
+                    }`}
+                  >
+                    <User
+                      className={`w-4 h-4 shrink-0 ${userView === 'profile' ? 'text-white' : 'text-indigo-500'}`}
+                    />
+                    <span>Profile &amp; Account</span>
+                  </button>
                   <div className="pt-3 mt-3 border-t border-indigo-100/80">
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
+                      className="w-full min-h-[46px] flex items-center gap-3 px-3.5 py-3 text-sm font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
                     >
                       <LogOut className="w-4 h-4 shrink-0" />
                       <span>Logout</span>
@@ -492,7 +512,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </AnimatePresence>
 
         {/* Main Content Viewport with Smooth View Transitions */}
-        <main className="flex-1 min-w-0 p-4 sm:p-7 max-w-[1320px] w-full mx-auto">
+        <main className="flex-1 min-w-0 p-3.5 sm:p-7 pb-24 lg:pb-7 max-w-[1320px] w-full mx-auto">
           <motion.div
             key={userView}
             initial={{ opacity: 0, y: 10 }}
@@ -503,6 +523,49 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </motion.div>
         </main>
       </div>
+
+      {/* Fixed Thumb-Zone Mobile Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-xl border-t border-indigo-100/90 shadow-[0_-6px_24px_rgba(79,70,229,0.08)] pb-safe"
+      >
+        <div className="grid grid-cols-5 px-1.5 pt-1.5">
+          {[
+            { id: 'dashboard' as const, label: 'Home', icon: LayoutDashboard, color: 'text-blue-600' },
+            { id: 'affiliate' as const, label: 'Affiliate', icon: Share2, color: 'text-fuchsia-600' },
+            { id: 'wallet' as const, label: 'Wallet', icon: Wallet, color: 'text-emerald-600' },
+            { id: 'training' as const, label: 'Training', icon: PlayCircle, color: 'text-rose-600' },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = isActiveView(tab.id);
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectNav(tab.id)}
+                className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors ${
+                  active ? `${tab.color} bg-indigo-50/75 font-bold` : 'text-slate-500 font-medium'
+                }`}
+              >
+                <Icon className="w-5 h-5 shrink-0" />
+                <span className="text-[10px] leading-tight truncate max-w-full">{tab.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors ${
+              userView === 'referrals' || userView === 'support' || userView === 'profile'
+                ? 'text-indigo-700 bg-indigo-50/75 font-bold'
+                : 'text-slate-500 font-medium'
+            }`}
+          >
+            <Menu className="w-5 h-5 shrink-0" />
+            <span className="text-[10px] leading-tight">More</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

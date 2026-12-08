@@ -48,6 +48,7 @@
         "customerSupportTelegram": { "type": "string", "maxLength": 100 },
         "telegramCardsConfig": { "type": "object" },
         "planCardConfig": { "type": "object" },
+        "requirePlanPayment": { "type": "boolean", "description": "When true, users see the Work Plan card and payment step after signup; when false, plan/payment UI is hidden and users can submit links directly." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["trainingTitle", "trainingPrice", "plan50MonthlySalary", "plan100MonthlySalary", "plan150MonthlySalary", "minWithdrawalLimit"]
@@ -73,6 +74,7 @@
         "activePlanPurchaseId": { "type": "string", "maxLength": 128 },
         "assignedPageName": { "type": "string", "maxLength": 120 },
         "assignedPageNameId": { "type": "string", "maxLength": 128 },
+        "customPerLinkAmount": { "type": "number", "description": "Optional per-user/per-Gmail custom per-page payout rate set by Admin (0-10000, overrides global perLinkAmount)." },
         "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

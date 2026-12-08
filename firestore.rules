@@ -101,7 +101,7 @@ service cloud.firestore {
           'perLinkAmount', 'affiliateCommissionPercent',
           'minWithdrawalLimit', 'weeklyPayoutDay', 'weeklyPayoutTime', 'workDurationDays',
           'workInstructionsGlobal', 'workMaterialTelegram', 'customerSupportTelegram',
-          'telegramCardsConfig', 'planCardConfig', 'updatedAt'
+          'telegramCardsConfig', 'planCardConfig', 'requirePlanPayment', 'updatedAt'
         ]) &&
         (!('trainingTitle' in data) || (data.trainingTitle is string && data.trainingTitle.size() <= 200)) &&
         (!('trainingPrice' in data) || (data.trainingPrice is number && data.trainingPrice >= 0 && data.trainingPrice <= 1000000)) &&
@@ -113,6 +113,7 @@ service cloud.firestore {
         (!('customerSupportTelegram' in data) || (data.customerSupportTelegram is string && data.customerSupportTelegram.size() <= 100)) &&
         (!('telegramCardsConfig' in data) || (data.telegramCardsConfig is map && data.telegramCardsConfig.size() <= 12)) &&
         (!('planCardConfig' in data) || (data.planCardConfig is map && data.planCardConfig.size() <= 24)) &&
+        (!('requirePlanPayment' in data) || data.requirePlanPayment is bool) &&
         data.updatedAt is timestamp;
     }
 
@@ -125,7 +126,7 @@ service cloud.firestore {
           'uid', 'userCode', 'fullName', 'email', 'phone', 'photoUrl', 'role',
           'referralCode', 'referredByUid', 'referredByCode',
           'trainingVerified', 'trainingStatus', 'activePlanPages', 'activePlanPurchaseId',
-          'assignedPageName', 'assignedPageNameId',
+          'assignedPageName', 'assignedPageNameId', 'customPerLinkAmount',
           'accountStatus', 'createdAt', 'updatedAt'
         ]) &&
         reqStr(data, 'uid', 1, 128) &&
@@ -144,6 +145,7 @@ service cloud.firestore {
         optStr(data, 'activePlanPurchaseId', 128) &&
         optStr(data, 'assignedPageName', 120) &&
         optStr(data, 'assignedPageNameId', 128) &&
+        (!('customPerLinkAmount' in data) || data.customPerLinkAmount == null || (data.customPerLinkAmount is number && data.customPerLinkAmount >= 0 && data.customPerLinkAmount <= 10000)) &&
         data.accountStatus in ['active', 'suspended'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -609,6 +611,7 @@ service cloud.firestore {
             incoming().trainingVerified == false &&
             incoming().trainingStatus == 'not_purchased' &&
             (!('activePlanPages' in incoming()) || incoming().activePlanPages == 0) &&
+            !('customPerLinkAmount' in incoming()) &&
             incoming().accountStatus == 'active'
           ) ||
           isAdmin()

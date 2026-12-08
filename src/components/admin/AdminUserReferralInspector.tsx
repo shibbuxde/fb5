@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -38,6 +38,7 @@ import {
   adminBulkApproveUserLinks,
   adminCreditAffiliateBonus,
   adminDeleteUserCompletely,
+  adminSetUserCustomPerLinkRate,
   adminToggleUserAccountStatus,
   adminToggleUserTrainingAccess,
   adminUpdateFacebookPageStatus,
@@ -45,7 +46,15 @@ import {
   adminVerifyDailySubmission,
   assignRandomNameFromPool,
 } from '../../lib/firestoreService';
-import { formatINR, formatTimestamp, getPerLinkAmount, round2 } from '../../lib/utils';
+import {
+  formatINR,
+  formatTimestamp,
+  getAffiliateCommissionPercent,
+  getPerApprovedPageCommission,
+  getPerLinkAmount,
+  hasCustomPerLinkAmount,
+  round2,
+} from '../../lib/utils';
 import type { UserProfile } from '../../types';
 import { LinkAmountStatus, StatusText } from '../CommonUI';
 import {
@@ -74,6 +83,7 @@ export function AdminUserReferralInspector({
   onSelectUid: (uid: string) => void;
 }) {
   const { userProfile: adminUser, settings, pushToast } = useApp();
+  const detailPanelRef = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState('');
   const [listFilter, setListFilter] = useState<UserFilterMode>('ALL');
   const [detailTab, setDetailTab] = useState<DetailTab>('referrals');
@@ -100,9 +110,10 @@ export function AdminUserReferralInspector({
   const [quickBonusNote, setQuickBonusNote] = useState('');
   const [pageRejectReasons, setPageRejectReasons] = useState<Record<string, string>>({});
   const [deleteConfirmUser, setDeleteConfirmUser] = useState<UserProfile | null>(null);
+  const [customRateInput, setCustomRateInput] = useState('');
 
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
-  const perLinkRate = getPerLinkAmount(settings);
+  const globalPerLinkRate = getPerLinkAmount(settings);
 
   const referralRowMap = useMemo(
     () => new Map(analytics.referralTree.map((row) => [row.referrer.uid, row])),
@@ -152,16 +163,19 @@ export function AdminUserReferralInspector({
   }, [selectedUid, analytics.userMap, filteredUsers, data.users]);
 
   const selectedUser: UserProfile | null = activeUid ? analytics.userMap.get(activeUid) || null : null;
+  const perLinkRate = getPerLinkAmount(settings, selectedUser);
+  const selectedHasCustomRate = hasCustomPerLinkAmount(selectedUser);
 
-  // Sync referrer selector when selected user changes
+  // Sync referrer selector & custom per-page rate input when selected user changes
   useEffect(() => {
     if (selectedUser) {
       setChosenReferrerUid(selectedUser.referredByUid || '');
       setQuickBonusChildUid(null);
       setQuickBonusAmt('');
       setQuickBonusNote('');
+      setCustomRateInput(String(getPerLinkAmount(settings, selectedUser)));
     }
-  }, [selectedUser?.uid, selectedUser?.referredByUid]);
+  }, [selectedUser?.uid, selectedUser?.referredByUid, selectedUser?.customPerLinkAmount, settings]);
 
   // Navigate to a user (optionally pushing current user to breadcrumb trail)
   const inspectUser = (nextUid: string, pushTrail = false) => {
@@ -175,6 +189,11 @@ export function AdminUserReferralInspector({
       setBreadcrumbs([]);
     }
     onSelectUid(nextUid);
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      window.setTimeout(() => {
+        detailPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
   };
 
   // Selected user's complete datasets
@@ -512,7 +531,7 @@ export function AdminUserReferralInspector({
           </div>
         </div>
 
-        <div className="max-h-[680px] overflow-y-auto divide-y divide-violet-50 p-2 space-y-1">
+        <div className="max-h-[340px] xl:max-h-[680px] overflow-y-auto divide-y divide-violet-50 p-2 space-y-1">
           {filteredUsers.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500">
               No users match this filter/search.
@@ -605,6 +624,17 @@ export function AdminUserReferralInspector({
                       >
                         {u.activePlanPages ? `${u.activePlanPages}P` : 'No Plan'}
                       </span>
+                      {hasCustomPerLinkAmount(u) ? (
+                        <span
+                          className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-md ${
+                            isSelected
+                              ? 'bg-amber-300/30 text-amber-100'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          {formatINR(getPerLinkAmount(settings, u))}/pg
+                        </span>
+                      ) : null}
                     </div>
                     {referrer ? (
                       <div
@@ -624,7 +654,7 @@ export function AdminUserReferralInspector({
       </div>
 
       {/* RIGHT PANEL: SELECTED USER 360° PROFILE, REFERRALS, WORK HISTORY & CONTROLS */}
-      <div className="xl:col-span-8 space-y-5">
+      <div ref={detailPanelRef} className="xl:col-span-8 space-y-5 scroll-mt-20">
         {!selectedUser ? (
           <div className="bg-white border-2 border-violet-100 rounded-3xl p-12 text-center space-y-2 shadow-sm">
             <User className="w-10 h-10 text-violet-300 mx-auto" />
@@ -819,13 +849,26 @@ export function AdminUserReferralInspector({
                       Inspect Referrer <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab('controls')}
-                    className="px-3 py-1.5 text-xs font-bold text-violet-800 bg-white hover:bg-violet-100 border border-violet-200 rounded-xl"
-                  >
-                    {uplineUser ? 'Change Referrer' : 'Assign Referrer'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('controls')}
+                      className={`px-3 py-1.5 text-xs font-extrabold rounded-xl border transition-colors ${
+                        selectedHasCustomRate
+                          ? 'text-amber-900 bg-amber-100 hover:bg-amber-200 border-amber-300'
+                          : 'text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border-indigo-200'
+                      }`}
+                    >
+                      Rate: {formatINR(perLinkRate)}/pg {selectedHasCustomRate ? '(Custom)' : '(Default)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('controls')}
+                      className="px-3 py-1.5 text-xs font-bold text-violet-800 bg-white hover:bg-violet-100 border border-violet-200 rounded-xl"
+                    >
+                      {uplineUser ? 'Change Referrer' : 'Assign Referrer'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1738,6 +1781,153 @@ export function AdminUserReferralInspector({
                         Current: {selectedUser.assignedPageName || 'None'}
                       </div>
                     </button>
+                  </div>
+                </div>
+
+                {/* Custom Per-Page Payout Rate for this Specific Gmail */}
+                <div className="bg-white/95 border-2 border-amber-200/90 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-amber-950 flex items-center gap-1.5">
+                        <Tag className="w-4 h-4 text-amber-600" />
+                        Custom Per-Page Payout Rate (Is Gmail Ke Liye)
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        <span className="font-mono font-bold text-violet-800 break-all">
+                          {selectedUser.email}
+                        </span>{' '}
+                        ka per-page payout apni marzi se kam ya jyada set karein. Global Default:{' '}
+                        <span className="font-mono font-bold text-slate-800">
+                          {formatINR(globalPerLinkRate)}/page
+                        </span>
+                        .
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex items-center self-start px-2.5 py-1 rounded-xl text-xs font-extrabold border whitespace-nowrap ${
+                        selectedHasCustomRate
+                          ? 'bg-amber-100 text-amber-900 border-amber-300'
+                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      Active: {formatINR(perLinkRate)}/pg {selectedHasCustomRate ? '· Custom' : '· Global Default'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[1, 1.5, 2, 3, 5, 10].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCustomRateInput(String(preset))}
+                        className={`px-3 py-1.5 text-xs font-mono font-bold rounded-xl border transition-colors ${
+                          Number(customRateInput) === preset
+                            ? 'bg-gradient-to-r from-amber-600 to-fuchsia-600 text-white border-transparent shadow-xs'
+                            : 'bg-amber-50/60 text-amber-950 border-amber-200 hover:bg-amber-100'
+                        }`}
+                      >
+                        ₹{preset}/pg
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <div className="relative flex-1 sm:max-w-[200px]">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10000}
+                        step="0.01"
+                        value={customRateInput}
+                        onChange={(e) => setCustomRateInput(e.target.value)}
+                        placeholder="e.g. 2.50"
+                        className="w-full pl-7 pr-3 py-2.5 text-sm font-mono font-extrabold bg-white border border-amber-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busyAction === 'customRate'}
+                      onClick={async () => {
+                        if (!adminUser || !selectedUser) return;
+                        const parsed = Number(customRateInput);
+                        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
+                          pushToast('error', 'Invalid Rate', '₹0 se ₹10,000 ke beech valid amount daalein.');
+                          return;
+                        }
+                        setBusyAction('customRate');
+                        try {
+                          const saved = await adminSetUserCustomPerLinkRate(
+                            adminUser,
+                            selectedUser,
+                            parsed,
+                          );
+                          pushToast(
+                            'success',
+                            'Custom Per-Page Rate Saved',
+                            `${selectedUser.email} ka rate ab ${formatINR(saved ?? globalPerLinkRate)}/page hai.`,
+                          );
+                        } catch (err) {
+                          pushToast(
+                            'error',
+                            'Rate Update Failed',
+                            err instanceof Error ? err.message : 'Unable to save custom rate.',
+                          );
+                        } finally {
+                          setBusyAction(null);
+                        }
+                      }}
+                      className="px-4 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-amber-600 to-fuchsia-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-xs whitespace-nowrap"
+                    >
+                      {busyAction === 'customRate' ? 'Saving...' : 'Save Custom Rate'}
+                    </button>
+
+                    {selectedHasCustomRate ? (
+                      <button
+                        type="button"
+                        disabled={busyAction === 'customRate'}
+                        onClick={async () => {
+                          if (!adminUser || !selectedUser) return;
+                          setBusyAction('customRate');
+                          try {
+                            await adminSetUserCustomPerLinkRate(adminUser, selectedUser, null);
+                            pushToast(
+                              'info',
+                              'Reset to Global Default',
+                              `${selectedUser.email} ab global rate (${formatINR(globalPerLinkRate)}/page) follow karega.`,
+                            );
+                          } catch (err) {
+                            pushToast(
+                              'error',
+                              'Reset Failed',
+                              err instanceof Error ? err.message : 'Unable to reset rate.',
+                            );
+                          } finally {
+                            setBusyAction(null);
+                          }
+                        }}
+                        className="px-4 py-2.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl whitespace-nowrap"
+                      >
+                        Reset to Default ({formatINR(globalPerLinkRate)})
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="text-[11px] text-slate-500">
+                    Affiliate commission preview ({getAffiliateCommissionPercent(settings)}%):{' '}
+                    <span className="font-mono font-bold text-emerald-700">
+                      {formatINR(
+                        getPerApprovedPageCommission(settings, {
+                          customPerLinkAmount: Number.isFinite(Number(customRateInput))
+                            ? Number(customRateInput)
+                            : perLinkRate,
+                        }),
+                      )}
+                    </span>{' '}
+                    per approved page.
                   </div>
                 </div>
 

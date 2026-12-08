@@ -31,6 +31,7 @@ import {
   getLinkApprovalBadge,
   getPerLinkAmount,
   getSinglePlanConfig,
+  isPlanPaymentRequired,
   MAX_LINKS_PER_SECTION,
   validateFacebookProofUrl,
 } from '../../lib/utils';
@@ -169,7 +170,7 @@ export function WorkPlansView() {
   );
 
   const singlePlan = getSinglePlanConfig(settings);
-  const perLinkRate = getPerLinkAmount(settings);
+  const perLinkRate = getPerLinkAmount(settings, userProfile);
 
   const handlePlanSelect = async () => {
     if (singlePlan.price > 0) {
@@ -930,8 +931,9 @@ export function WorkPlansView() {
 }
 
 export function MyActivePagesView() {
-  const { myPages, settings, setUserView } = useApp();
-  const perLinkRate = getPerLinkAmount(settings);
+  const { userProfile, myPages, settings, setUserView } = useApp();
+  const perLinkRate = getPerLinkAmount(settings, userProfile);
+  const paymentRequired = isPlanPaymentRequired(settings);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | FacebookPageStatus>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | FacebookLinkCategory>('ALL');
@@ -969,7 +971,7 @@ export function MyActivePagesView() {
         </div>
         <button
           type="button"
-          onClick={() => setUserView('work-plans')}
+          onClick={() => setUserView(paymentRequired ? 'work-plans' : 'dashboard')}
           className="px-4 py-2 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 rounded-lg transition-colors whitespace-nowrap"
         >
           Manage &amp; Upload Links
@@ -1048,9 +1050,13 @@ export function MyActivePagesView() {
       {filtered.length === 0 ? (
         <EmptyState
           title="No Links Match This Filter"
-          description="Submit your unique Facebook Page or Facebook ID links inside Dashboard or Work Plans to track approval status here."
-          actionLabel="Open Work Plans"
-          onAction={() => setUserView('work-plans')}
+          description={
+            paymentRequired
+              ? 'Submit your unique Facebook Page or Facebook ID links inside Dashboard or Work Plans to track approval status here.'
+              : 'Submit your unique Facebook Page or Facebook ID links inside your Dashboard to track approval status here.'
+          }
+          actionLabel={paymentRequired ? 'Open Work Plans' : 'Open Dashboard'}
+          onAction={() => setUserView(paymentRequired ? 'work-plans' : 'dashboard')}
         />
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">

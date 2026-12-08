@@ -8,6 +8,7 @@ import {
   getPerApprovedPageCommission,
   getPerLinkAmount,
   getReferralShareUrl,
+  isPlanPaymentRequired,
 } from '../../lib/utils';
 import { EmptyState, StatusText } from '../CommonUI';
 
@@ -27,6 +28,7 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
 
   if (!userProfile) return null;
 
+  const paymentRequired = isPlanPaymentRequired(settings);
   const referralLink = getReferralShareUrl(userProfile.referralCode);
   const perLinkRate = getPerLinkAmount(settings);
   const affiliatePct = getAffiliateCommissionPercent(settings);
@@ -84,13 +86,13 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
   return (
     <div className="space-y-6">
       {/* Vibrant Header Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 p-4 sm:p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-bold text-white/90">
             {focusReferrals ? <Users className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
             <span>{focusReferrals ? 'My Downline & Per-User Earnings' : 'Affiliate Program'}</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight">
             {focusReferrals ? 'My Referrals' : 'Affiliate / Refer & Earn'}
           </h1>
           <p className="text-xs sm:text-sm text-white/90 max-w-2xl">
@@ -99,7 +101,7 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
               : `Apna referral link share karein — aapke referred user ke jitne pages Admin approve karega, har approved page par aapko ${affiliatePct}% (${formatINR(perApprovedPageComm)} / approved page) direct affiliate commission milega.`}
           </p>
         </div>
-        <div className="shrink-0 bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-5 py-3 text-right">
+        <div className="shrink-0 bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-4 sm:px-5 py-3 text-left sm:text-right">
           <div className="text-[11px] font-semibold text-white/85">Total Affiliate Earning</div>
           <div className="text-2xl font-extrabold font-mono tabular-nums mt-0.5">
             {formatINR(totalAffiliateEarned)}
@@ -108,32 +110,32 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
       </div>
 
       {/* Simple 3-KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border-2 border-blue-100 rounded-2xl p-5">
-          <div className="text-xs font-bold text-blue-700">Users Joined Under You</div>
-          <div className="text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-1">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="bg-white border-2 border-blue-100 rounded-2xl p-4 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-bold text-blue-700">Users Joined</div>
+          <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-1">
             {totalReferrals}
           </div>
-          <div className="text-xs text-slate-500 mt-1">
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-1">
             Active: <span className="font-bold text-emerald-700">{activeReferrals}</span> · Pending:{' '}
             <span className="font-bold text-slate-700">{totalReferrals - activeReferrals}</span>
           </div>
         </div>
 
-        <div className="bg-white border-2 border-pink-100 rounded-2xl p-5">
-          <div className="text-xs font-bold text-pink-700">Last Week Affiliate Earning</div>
-          <div className="text-3xl font-extrabold font-mono tabular-nums text-pink-600 mt-1">
+        <div className="bg-white border-2 border-pink-100 rounded-2xl p-4 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-bold text-pink-700">Last Week Earned</div>
+          <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-pink-600 mt-1">
             {formatINR(lastWeekEarned)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Latest verified weekly cycle</div>
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-1">Latest verified cycle</div>
         </div>
 
-        <div className="bg-white border-2 border-rose-100 rounded-2xl p-5">
-          <div className="text-xs font-bold text-rose-700">Total Paid Affiliate Earning</div>
-          <div className="text-3xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
+        <div className="col-span-2 sm:col-span-1 bg-white border-2 border-rose-100 rounded-2xl p-4 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-bold text-rose-700">Total Paid Affiliate Earning</div>
+          <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
             {formatINR(totalAffiliateEarned)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-1">
             {myCommissions.length} commission credit(s) in Wallet
           </div>
         </div>
@@ -169,34 +171,36 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
             type="text"
             readOnly
             value={referralLink}
-            className="flex-1 px-3.5 py-2.5 text-xs font-mono bg-blue-50/50 border border-blue-200 rounded-xl text-slate-800"
+            className="flex-1 min-h-[44px] px-3.5 py-2.5 text-xs font-mono bg-blue-50/50 border border-blue-200 rounded-xl text-slate-800"
           />
           <button
             type="button"
             onClick={copyLink}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-blue-600 to-pink-600 hover:from-blue-700 hover:to-pink-700 rounded-xl shadow-xs whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-blue-600 to-pink-600 hover:from-blue-700 hover:to-pink-700 rounded-xl shadow-xs whitespace-nowrap"
           >
             {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
             {copiedLink ? 'Copied!' : 'Copy Link'}
           </button>
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-extrabold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl whitespace-nowrap"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            WhatsApp
-          </a>
-          <a
-            href={facebookUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-extrabold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl whitespace-nowrap"
-          >
-            Facebook
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+          <div className="grid grid-cols-2 sm:flex gap-2.5">
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-extrabold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl whitespace-nowrap"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              WhatsApp
+            </a>
+            <a
+              href={facebookUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-extrabold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl whitespace-nowrap"
+            >
+              Facebook
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </div>
       </div>
 
@@ -252,7 +256,9 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
               Users Joined Under You &amp; Earning Per User ({myReferrals.length})
             </h2>
             <p className="text-xs text-slate-600">
-              Har user ka naam, plan, active pages, aur us user se mila total affiliate commission.
+              {paymentRequired
+                ? 'Har user ka naam, plan, active pages, aur us user se mila total affiliate commission.'
+                : 'Har user ka naam, active pages, aur us user se mila total affiliate commission.'}
             </p>
           </div>
         </div>
@@ -272,7 +278,7 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
                   <th className="py-3 px-4">Joined User</th>
-                  <th className="py-3 px-4">Plan</th>
+                  {paymentRequired ? <th className="py-3 px-4">Plan</th> : null}
                   <th className="py-3 px-4 text-right">Active Pages</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Last Week Earning</th>
@@ -291,9 +297,11 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
                         <div className="font-bold text-slate-900">{r.referredName}</div>
                         <div className="font-mono text-[11px] text-blue-700">{r.referredCode}</div>
                       </td>
-                      <td className="py-3.5 px-4 font-mono font-semibold text-slate-700">
-                        {r.referredPlanPages ? `${r.referredPlanPages} Pages` : 'Not selected'}
-                      </td>
+                      {paymentRequired ? (
+                        <td className="py-3.5 px-4 font-mono font-semibold text-slate-700">
+                          {r.referredPlanPages ? `${r.referredPlanPages} Pages` : 'Not selected'}
+                        </td>
+                      ) : null}
                       <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-emerald-700">
                         {r.activePagesCount || 0}
                       </td>

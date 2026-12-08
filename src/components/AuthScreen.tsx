@@ -308,7 +308,7 @@ export function AuthScreen() {
       </div>
 
       {/* Right Authentication Form */}
-      <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-10">
+      <div className="lg:col-span-6 flex items-center justify-center p-4 sm:p-10 pb-safe">
         <motion.div
           initial={{ opacity: 0, y: 20, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -317,15 +317,18 @@ export function AuthScreen() {
         >
           <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 animate-gradient-flow" />
 
-          <div className="p-7 sm:p-8">
-            <div className="lg:hidden mb-6">
+          <div className="p-5 sm:p-8">
+            <div className="lg:hidden mb-5">
               <span className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 bg-clip-text text-transparent">
                 Facebook Earner
               </span>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Facebook Pages Work · Affiliate · Weekly Payouts
+              </p>
             </div>
 
             {/* Animated Segmented Tabs */}
-            <div className="grid grid-cols-2 gap-1 p-1 bg-indigo-50/90 border border-indigo-100 rounded-xl mb-6">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-indigo-50/90 border border-indigo-100 rounded-xl mb-5 sm:mb-6">
               <button
                 type="button"
                 onClick={() => {
@@ -333,7 +336,7 @@ export function AuthScreen() {
                   setError('');
                   setInfoMessage('');
                 }}
-                className={`relative py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                className={`relative min-h-[42px] py-2.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                   tab === 'login' || tab === 'forgot'
                     ? 'text-white'
                     : 'text-slate-600 hover:text-indigo-700'
@@ -355,7 +358,7 @@ export function AuthScreen() {
                   setError('');
                   setInfoMessage('');
                 }}
-                className={`relative py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                className={`relative min-h-[42px] py-2.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                   tab === 'register'
                     ? 'text-white'
                     : 'text-slate-600 hover:text-indigo-700'
@@ -398,7 +401,7 @@ export function AuthScreen() {
                   type="button"
                   disabled={loading}
                   onClick={handleGoogleSignIn}
-                  className="w-full flex items-center justify-center gap-3 px-4 py-2.5 text-sm font-bold text-slate-800 bg-white hover:bg-blue-50/50 border border-indigo-200 hover:border-blue-400 rounded-xl shadow-xs transition-colors disabled:opacity-60"
+                  className="w-full min-h-[48px] flex items-center justify-center gap-3 px-4 py-3 text-sm font-bold text-slate-800 bg-white hover:bg-blue-50/50 border border-indigo-200 hover:border-blue-400 rounded-xl shadow-xs transition-colors disabled:opacity-60"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -544,7 +547,7 @@ export function AuthScreen() {
                 whileTap={{ scale: 0.98 }}
                 type="submit"
                 disabled={loading}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-60 rounded-xl shadow-md transition-all"
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-60 rounded-xl shadow-md transition-all"
               >
                 {tab === 'forgot' ? <KeyRound className="w-4 h-4" /> : null}
                 <span>

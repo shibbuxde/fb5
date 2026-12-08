@@ -18,12 +18,14 @@ import {
   formatTelegramHandle,
   formatTimestamp,
   getTelegramUrl,
+  isPlanPaymentRequired,
   sanitizeTelegramCardsConfig,
 } from '../../lib/utils';
 import { EmptyState, StatusText } from '../CommonUI';
 
 export function ProfileSettingsView() {
-  const { userProfile, pushToast } = useApp();
+  const { userProfile, settings, pushToast } = useApp();
+  const paymentRequired = isPlanPaymentRequired(settings);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
@@ -156,18 +158,22 @@ export function ProfileSettingsView() {
               <dt className="text-slate-500">Referral Code</dt>
               <dd className="font-mono font-bold text-violet-700">{userProfile.referralCode}</dd>
             </div>
-            <div className="py-3 flex items-center justify-between">
-              <dt className="text-slate-500">Training Status</dt>
-              <dd>
-                <StatusText status={userProfile.trainingVerified ? 'Verified' : userProfile.trainingStatus} />
-              </dd>
-            </div>
-            <div className="py-3 flex items-center justify-between">
-              <dt className="text-slate-500">Active Work Plan</dt>
-              <dd className="font-mono font-semibold text-slate-900">
-                {userProfile.activePlanPages ? `${userProfile.activePlanPages} Pages` : 'None'}
-              </dd>
-            </div>
+            {paymentRequired ? (
+              <>
+                <div className="py-3 flex items-center justify-between">
+                  <dt className="text-slate-500">Training Status</dt>
+                  <dd>
+                    <StatusText status={userProfile.trainingVerified ? 'Verified' : userProfile.trainingStatus} />
+                  </dd>
+                </div>
+                <div className="py-3 flex items-center justify-between">
+                  <dt className="text-slate-500">Active Work Plan</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {userProfile.activePlanPages ? `${userProfile.activePlanPages} Pages` : 'None'}
+                  </dd>
+                </div>
+              </>
+            ) : null}
             <div className="py-3 flex items-center justify-between">
               <dt className="text-slate-500">Account Role</dt>
               <dd className="font-semibold text-slate-900 capitalize">{userProfile.role}</dd>

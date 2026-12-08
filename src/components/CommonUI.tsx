@@ -217,11 +217,11 @@ export function MetricCell({
     <motion.div
       whileHover={{ y: -3 }}
       transition={{ duration: 0.18 }}
-      className="bg-white/95 border border-indigo-100 hover:border-indigo-200 rounded-2xl p-5 shadow-xs hover:shadow-md transition-shadow"
+      className="bg-white/95 border border-indigo-100 hover:border-indigo-200 rounded-2xl p-4 sm:p-5 shadow-xs hover:shadow-md transition-shadow"
     >
-      <div className="text-xs font-semibold text-slate-500 mb-1.5">{label}</div>
+      <div className="text-[11px] sm:text-xs font-semibold text-slate-500 mb-1 sm:mb-1.5 leading-snug">{label}</div>
       <div
-        className={`text-2xl font-extrabold font-mono tabular-nums tracking-tight ${
+        className={`text-xl sm:text-2xl font-extrabold font-mono tabular-nums tracking-tight break-words ${
           accent
             ? 'bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 bg-clip-text text-transparent'
             : 'text-slate-900'
@@ -229,7 +229,7 @@ export function MetricCell({
       >
         {value}
       </div>
-      {subtext ? <div className="text-xs text-slate-500 mt-1.5">{subtext}</div> : null}
+      {subtext ? <div className="text-[11px] sm:text-xs text-slate-500 mt-1 sm:mt-1.5 leading-snug">{subtext}</div> : null}
     </motion.div>
   );
 }
@@ -285,31 +285,31 @@ export function ModalShell({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/55 backdrop-blur-xs"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            initial={{ opacity: 0, scale: 0.96, y: 24 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 8 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className={`w-full ${maxWidth} bg-white border border-indigo-100 rounded-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden`}
+            exit={{ opacity: 0, scale: 0.96, y: 16 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            className={`w-full ${maxWidth} bg-white border border-indigo-100 rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden pb-safe sm:pb-0`}
           >
-            <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600" />
-            <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-100">
-              <div>
+            <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 shrink-0" />
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 shrink-0">
+              <div className="min-w-0">
                 <h3 className="text-base font-extrabold text-slate-900">{title}</h3>
-                {subtitle ? <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p> : null}
+                {subtitle ? <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{subtitle}</p> : null}
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close modal"
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors shrink-0 -mr-1.5 -mt-1"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-6 overflow-y-auto">{children}</div>
+            <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain">{children}</div>
           </motion.div>
         </motion.div>
       ) : null}
@@ -476,18 +476,18 @@ export function PaymentQrModal({
             </div>
           ) : null}
 
-          <div className="flex items-center justify-end gap-3 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 sm:bg-transparent hover:bg-slate-100 rounded-xl transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2.5 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 text-sm font-bold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
             >
               {submitting ? 'Submitting Payment...' : `Submit ${formatINR(amount)} Payment`}
             </button>
@@ -506,16 +506,16 @@ export function ToastStack({
   onDismiss: (id: string) => void;
 }) {
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">
+    <div className="fixed bottom-20 lg:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-50 flex flex-col gap-2.5 sm:max-w-sm sm:w-full pointer-events-none">
       <AnimatePresence initial={false}>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
-            initial={{ opacity: 0, x: 40, scale: 0.95 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 30, scale: 0.95 }}
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-            className={`pointer-events-auto bg-white/95 backdrop-blur-md border rounded-2xl shadow-xl p-4 flex items-start gap-3 ${
+            className={`pointer-events-auto bg-white/95 backdrop-blur-md border rounded-2xl shadow-xl p-3.5 sm:p-4 flex items-start gap-3 ${
               t.type === 'success'
                 ? 'border-emerald-200'
                 : t.type === 'error'
@@ -540,7 +540,7 @@ export function ToastStack({
               type="button"
               onClick={() => onDismiss(t.id)}
               aria-label="Dismiss notification"
-              className="text-slate-400 hover:text-slate-700"
+              className="min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-lg -mr-1 -mt-1"
             >
               <X className="w-4 h-4" />
             </button>

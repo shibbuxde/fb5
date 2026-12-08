@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
@@ -20,6 +20,7 @@ import {
 import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import {
+  assignRandomNameFromPool,
   enrollWorkPlan,
   startWorkOnPlan,
   submitFacebookPageLinkAtomic,
@@ -33,6 +34,8 @@ import {
   getLinkApprovalBadge,
   getPerLinkAmount,
   getSinglePlanConfig,
+  hasCustomPerLinkAmount,
+  isPlanPaymentRequired,
   MAX_LINKS_PER_SECTION,
   round2,
 } from '../../lib/utils';
@@ -87,8 +90,21 @@ export function UserDashboardView() {
     }, 1500);
   };
 
-  const perLinkRate = getPerLinkAmount(settings);
+  const perLinkRate = getPerLinkAmount(settings, userProfile);
+  const isCustomRate = hasCustomPerLinkAmount(userProfile);
   const singlePlan = getSinglePlanConfig(settings);
+  const paymentRequired = isPlanPaymentRequired(settings);
+  const autoAssignTriedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!paymentRequired && userProfile && !userProfile.assignedPageName) {
+      if (autoAssignTriedRef.current === userProfile.uid) return;
+      autoAssignTriedRef.current = userProfile.uid;
+      void assignRandomNameFromPool(userProfile).catch(() => {
+        // Non-blocking if name pool is empty
+      });
+    }
+  }, [paymentRequired, userProfile]);
 
   const activePlan =
     planPurchases.find((p) => p.id === userProfile?.activePlanPurchaseId) ||
@@ -98,12 +114,14 @@ export function UserDashboardView() {
 
   const planAllLinks = useMemo(
     () =>
-      activePlan
-        ? myPages
-            .filter((p) => p.planPurchaseId === activePlan.id)
-            .sort((a, b) => a.slotIndex - b.slotIndex)
-        : [],
-    [activePlan, myPages],
+      !paymentRequired
+        ? [...myPages].sort((a, b) => a.slotIndex - b.slotIndex)
+        : activePlan
+          ? myPages
+              .filter((p) => p.planPurchaseId === activePlan.id)
+              .sort((a, b) => a.slotIndex - b.slotIndex)
+          : [],
+    [paymentRequired, activePlan, myPages],
   );
 
   const pageSectionLinks = useMemo(
@@ -167,6 +185,7 @@ export function UserDashboardView() {
 
   const isPlanApproved = activePlan?.paymentStatus === 'approved';
   const isPlanPending = activePlan?.paymentStatus === 'pending';
+  const canSubmitLinks = !paymentRequired || Boolean(isPlanApproved && activePlan);
 
   // 1-Click Photo Upload right on Dashboard
   const handleInstantPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -246,7 +265,7 @@ export function UserDashboardView() {
 
   // Submit a specific numbered Link Box slot in either Facebook Pages or Facebook ID section
   const handleSlotBoxSubmit = async (section: FacebookLinkCategory, slotNum: number) => {
-    if (!activePlan) return;
+    if (paymentRequired && !activePlan) return;
     const key = `${section}:${slotNum}`;
     const raw = (slotInputs[key] || '').trim();
     if (!raw) return;
@@ -286,7 +305,7 @@ export function UserDashboardView() {
     try {
       const res = await submitFacebookPageLinkAtomic(
         userProfile,
-        activePlan,
+        paymentRequired ? activePlan : activePlan || null,
         slotNum,
         raw,
         section,
@@ -427,13 +446,13 @@ export function UserDashboardView() {
           </div>
 
           {/* Right: Direct Wallet Withdraw Button */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 w-full lg:w-auto">
             <motion.button
               type="button"
               whileHover={{ y: -2, scale: 1.03 }}
               whileTap={{ scale: 0.96 }}
               onClick={() => setUserView('wallet')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-white/20 hover:bg-white/30 border border-white/35 backdrop-blur-md rounded-xl shadow-lg shadow-blue-950/15 transition-colors whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-white/20 hover:bg-white/30 border border-white/35 backdrop-blur-md rounded-xl shadow-lg shadow-blue-950/15 transition-colors whitespace-nowrap"
             >
               <Wallet className="w-4 h-4 text-amber-200" />
               <span className="font-mono tabular-nums">
@@ -444,13 +463,14 @@ export function UserDashboardView() {
         </div>
       </motion.div>
 
-      {/* 2. SINGLE UNLIMITED LINKS WORK PLAN CARD */}
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-        className="bg-white/95 backdrop-blur-md rounded-3xl border border-fuchsia-200/80 overflow-hidden shadow-lg shadow-fuchsia-500/10"
-      >
+      {/* 2. SINGLE UNLIMITED LINKS WORK PLAN CARD (HIDDEN WHEN ADMIN REMOVES PAYMENT STEP) */}
+      {paymentRequired ? (
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+          className="bg-white/95 backdrop-blur-md rounded-3xl border border-fuchsia-200/80 overflow-hidden shadow-lg shadow-fuchsia-500/10"
+        >
         <div className="bg-gradient-to-r from-violet-600 via-fuchsia-600 to-rose-500 px-6 py-4 text-white flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center">
@@ -477,35 +497,42 @@ export function UserDashboardView() {
           ) : null}
         </div>
 
-        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 flex-1">
-            <div className="rounded-2xl bg-indigo-50/70 border border-indigo-100 p-3.5">
+        <div className="p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 flex-1">
+            <div className="rounded-2xl bg-indigo-50/70 border border-indigo-100 p-3 sm:p-3.5">
               <div className="text-[11px] font-semibold text-slate-500">
                 {singlePlan.card.feeCardLabel}
               </div>
-              <div className="text-xl font-extrabold font-mono tabular-nums text-indigo-700 mt-1">
+              <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-indigo-700 mt-1">
                 {singlePlan.price > 0 ? formatINR(singlePlan.price) : singlePlan.card.feeCardFreeText}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{singlePlan.card.feeCardNote}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{singlePlan.card.feeCardNote}</div>
             </div>
 
-            <div className="rounded-2xl bg-blue-50/70 border border-blue-100 p-3.5">
-              <div className="text-[11px] font-semibold text-slate-500">
-                {singlePlan.card.perLinkCardLabel}
+            <div className="rounded-2xl bg-blue-50/70 border border-blue-100 p-3 sm:p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <div className="text-[11px] font-semibold text-slate-500">
+                  {singlePlan.card.perLinkCardLabel}
+                </div>
+                {isCustomRate ? (
+                  <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded-md">
+                    Custom Rate
+                  </span>
+                ) : null}
               </div>
-              <div className="text-xl font-extrabold font-mono tabular-nums text-blue-700 mt-1">
+              <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-blue-700 mt-1">
                 {formatINR(perLinkRate)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                 {singlePlan.card.perLinkCardNote}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-100 p-3.5">
+            <div className="col-span-2 sm:col-span-1 rounded-2xl bg-emerald-50/70 border border-emerald-100 p-3 sm:p-3.5">
               <div className="text-[11px] font-semibold text-slate-500">
                 {singlePlan.card.affiliateCardLabel}
               </div>
-              <div className="text-xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
+              <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
                 {singlePlan.affiliateCommissionPercent}%
                 {singlePlan.card.affiliateCardUnit ? (
                   <span className="text-xs font-sans font-semibold text-emerald-600">
@@ -514,7 +541,7 @@ export function UserDashboardView() {
                   </span>
                 ) : null}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                 {singlePlan.card.affiliateCardNote.replace(
                   /\{amount\}/g,
                   formatINR(singlePlan.perApprovedPageCommission),
@@ -530,7 +557,7 @@ export function UserDashboardView() {
               whileTap={{ scale: 0.97 }}
               disabled={enrollingPlan}
               onClick={handleActivatePlan}
-              className="w-full lg:w-auto px-6 py-3 text-sm font-extrabold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-md shadow-fuchsia-500/25 transition-all whitespace-nowrap"
+              className="w-full lg:w-auto min-h-[48px] px-6 py-3 text-sm font-extrabold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-md shadow-fuchsia-500/25 transition-all whitespace-nowrap"
             >
               {enrollingPlan
                 ? 'Activating...'
@@ -548,9 +575,10 @@ export function UserDashboardView() {
           </div>
         </div>
       </motion.div>
+      ) : null}
 
-      {/* 3. TWO-SECTION FACEBOOK LINK SUBMISSION (SHOWN ONLY AFTER PLAN IS APPROVED) */}
-      {isPlanApproved && activePlan ? (
+      {/* 3. TWO-SECTION FACEBOOK LINK SUBMISSION */}
+      {canSubmitLinks ? (
         <motion.div
           id="link-submit-section"
           initial={{ opacity: 0, y: 16 }}
@@ -580,7 +608,7 @@ export function UserDashboardView() {
                   Pages: {pageSectionLinks.length}/{MAX_LINKS_PER_SECTION} · IDs:{' '}
                   {idSectionLinks.length}/{MAX_LINKS_PER_SECTION}
                 </div>
-                {!activePlan.workStarted && planAllLinks.length >= 1 ? (
+                {paymentRequired && activePlan && !activePlan.workStarted && planAllLinks.length >= 1 ? (
                   <motion.button
                     type="button"
                     whileHover={{ scale: 1.03 }}
@@ -599,18 +627,20 @@ export function UserDashboardView() {
             <div className="space-y-5">
               {/* ONLY TWO SECTIONS SWITCHER: FACEBOOK PAGES (WITH KEYWORD) & FACEBOOK ID (NO KEYWORD) */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="inline-flex flex-wrap items-center gap-1.5 p-1.5 bg-indigo-50/90 border border-indigo-100 rounded-2xl">
+                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 p-1.5 bg-indigo-50/90 border border-indigo-100 rounded-2xl w-full sm:w-auto">
                   {(
                     [
                       {
                         id: 'facebook_page' as const,
                         label: 'Facebook Pages',
+                        shortLabel: 'FB Pages',
                         count: pageSectionLinks.length,
                         icon: FileText,
                       },
                       {
                         id: 'facebook_id' as const,
                         label: 'Facebook ID',
+                        shortLabel: 'FB IDs',
                         count: idSectionLinks.length,
                         icon: UserCircle2,
                       },
@@ -623,7 +653,7 @@ export function UserDashboardView() {
                         key={sec.id}
                         type="button"
                         onClick={() => setActiveSection(sec.id)}
-                        className={`relative inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap ${
+                        className={`relative min-h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap ${
                           active ? 'text-white' : 'text-indigo-800 hover:text-indigo-950'
                         }`}
                       >
@@ -638,10 +668,11 @@ export function UserDashboardView() {
                             }`}
                           />
                         ) : null}
-                        <Icon className="w-4 h-4 relative z-10" />
-                        <span className="relative z-10">{sec.label}</span>
+                        <Icon className="w-4 h-4 relative z-10 shrink-0" />
+                        <span className="relative z-10 hidden sm:inline">{sec.label}</span>
+                        <span className="relative z-10 sm:hidden">{sec.shortLabel}</span>
                         <span
-                          className={`relative z-10 font-mono text-[11px] px-2 py-0.5 rounded-md tabular-nums ${
+                          className={`relative z-10 font-mono text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${
                             active
                               ? 'bg-white/20 text-white'
                               : 'bg-white text-indigo-700 border border-indigo-200/70'
@@ -655,32 +686,34 @@ export function UserDashboardView() {
                 </div>
 
                 {/* Quick Add Box Controls right next to switcher */}
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
                   <span className="text-[11px] font-mono font-bold text-slate-500 tabular-nums">
                     Boxes: {totalVisibleBoxes}/{MAX_LINKS_PER_SECTION}
                   </span>
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.96 }}
-                    disabled={totalVisibleBoxes >= MAX_LINKS_PER_SECTION}
-                    onClick={() => handleAddBoxes(1)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-45 border border-indigo-200 rounded-xl transition-colors whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Box
-                  </motion.button>
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.96 }}
-                    disabled={totalVisibleBoxes >= MAX_LINKS_PER_SECTION}
-                    onClick={() => handleAddBoxes(10)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:brightness-110 disabled:opacity-45 rounded-xl shadow-xs transition-all whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add 10 Boxes
-                  </motion.button>
+                  <div className="flex items-center gap-2">
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.03 }}
+                      whileTap={{ scale: 0.96 }}
+                      disabled={totalVisibleBoxes >= MAX_LINKS_PER_SECTION}
+                      onClick={() => handleAddBoxes(1)}
+                      className="min-h-[38px] inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-45 border border-indigo-200 rounded-xl transition-colors whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Box
+                    </motion.button>
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.03 }}
+                      whileTap={{ scale: 0.96 }}
+                      disabled={totalVisibleBoxes >= MAX_LINKS_PER_SECTION}
+                      onClick={() => handleAddBoxes(10)}
+                      className="min-h-[38px] inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:brightness-110 disabled:opacity-45 rounded-xl shadow-xs transition-all whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add 10 Boxes
+                    </motion.button>
+                  </div>
                 </div>
               </div>
 
@@ -912,10 +945,10 @@ export function UserDashboardView() {
                               }}
                               placeholder={
                                 isPageSection
-                                  ? 'Paste Facebook Page link (https://www.facebook.com/yourpage)'
-                                  : 'Paste Facebook ID link (https://www.facebook.com/profile.php?id=...)'
+                                  ? 'Paste Facebook Page link (facebook.com/yourpage)'
+                                  : 'Paste Facebook ID link (facebook.com/profile.php?id=...)'
                               }
-                              className={`flex-1 min-w-0 px-3 py-2 text-xs font-mono border rounded-xl focus:outline-none focus:ring-2 transition-colors ${
+                              className={`flex-1 min-w-0 min-h-[42px] px-3 py-2.5 sm:py-2 text-xs font-mono border rounded-xl focus:outline-none focus:ring-2 transition-colors ${
                                 (liveCheck && !liveCheck.valid) || Boolean(slotErr)
                                   ? 'bg-rose-50/50 border-rose-400 focus:bg-white focus:ring-rose-500/20'
                                   : isPageSection
@@ -924,7 +957,7 @@ export function UserDashboardView() {
                               }`}
                             />
                             <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                              <span className="font-mono text-xs font-extrabold tabular-nums text-indigo-950 bg-indigo-50 border border-indigo-200/80 px-2.5 py-1.5 rounded-lg">
+                              <span className="font-mono text-xs font-extrabold tabular-nums text-indigo-950 bg-indigo-50 border border-indigo-200/80 px-2.5 py-2 sm:py-1.5 rounded-lg">
                                 {formatINR(perLinkRate)}
                               </span>
                               <motion.button
@@ -937,7 +970,7 @@ export function UserDashboardView() {
                                   Boolean(liveCheck && !liveCheck.valid)
                                 }
                                 onClick={() => handleSlotBoxSubmit(activeSection, slotNum)}
-                                className={`px-3.5 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-45 rounded-xl shadow-xs whitespace-nowrap transition-all ${
+                                className={`flex-1 sm:flex-initial min-h-[42px] sm:min-h-[36px] px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-45 rounded-xl shadow-xs whitespace-nowrap transition-all ${
                                   isPageSection
                                     ? 'bg-gradient-to-r from-blue-600 to-indigo-600'
                                     : 'bg-gradient-to-r from-cyan-600 to-blue-600'
@@ -976,7 +1009,7 @@ export function UserDashboardView() {
                       <button
                         type="button"
                         onClick={() => handleAddBoxes(1)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition-colors"
+                        className="flex-1 sm:flex-initial min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Add 1 Box
@@ -984,7 +1017,7 @@ export function UserDashboardView() {
                       <button
                         type="button"
                         onClick={() => handleAddBoxes(10)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-fuchsia-600 hover:brightness-110 rounded-xl shadow-sm transition-all"
+                        className="flex-1 sm:flex-initial min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-fuchsia-600 hover:brightness-110 rounded-xl shadow-sm transition-all"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Add 10 More Boxes ({totalVisibleBoxes}/{MAX_LINKS_PER_SECTION})

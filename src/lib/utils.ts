@@ -1,5 +1,5 @@
 import { Timestamp } from 'firebase/firestore';
-import type { AdminSettings, PlanCardConfig, PlanPagesCount, TelegramCardsConfig } from '../types';
+import type { AdminSettings, PlanCardConfig, PlanPagesCount, TelegramCardsConfig, UserProfile } from '../types';
 
 export const DEFAULT_TRAINING_BANNER = '/src/assets/images/training_banner_hero_1795276292526.jpg';
 export const AUTH_SHOWCASE_IMAGE = '/src/assets/images/auth_editorial_workspace_1795276290450.jpg';
@@ -108,6 +108,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
     pendingButtonText: 'View Pending Payment →',
     activeButtonText: 'Submit Links ({count} Added) ↓',
   },
+  requirePlanPayment: true,
 };
 
 export const DEFAULT_TELEGRAM_CARDS_CONFIG: TelegramCardsConfig =
@@ -204,7 +205,30 @@ export function getTelegramUrl(input?: string): string {
   return clean ? `https://t.me/${clean}` : '';
 }
 
-export function getPerLinkAmount(settings: AdminSettings): number {
+export function isPlanPaymentRequired(
+  settings?: Pick<AdminSettings, 'requirePlanPayment'> | null,
+): boolean {
+  return settings?.requirePlanPayment !== false;
+}
+
+export function hasCustomPerLinkAmount(
+  user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+): boolean {
+  return Boolean(
+    user &&
+      typeof user.customPerLinkAmount === 'number' &&
+      Number.isFinite(user.customPerLinkAmount) &&
+      user.customPerLinkAmount >= 0,
+  );
+}
+
+export function getPerLinkAmount(
+  settings: AdminSettings,
+  user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+): number {
+  if (hasCustomPerLinkAmount(user) && user?.customPerLinkAmount != null) {
+    return round2(Math.max(0, Math.min(10000, user.customPerLinkAmount)));
+  }
   return typeof settings.perLinkAmount === 'number' && Number.isFinite(settings.perLinkAmount)
     ? Math.max(0, settings.perLinkAmount)
     : 1.5;
@@ -220,8 +244,11 @@ export function getAffiliateCommissionPercent(settings: AdminSettings): number {
   return 10;
 }
 
-export function getPerApprovedPageCommission(settings: AdminSettings): number {
-  const perLink = getPerLinkAmount(settings);
+export function getPerApprovedPageCommission(
+  settings: AdminSettings,
+  user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+): number {
+  const perLink = getPerLinkAmount(settings, user);
   const pct = getAffiliateCommissionPercent(settings);
   return round2((perLink * pct) / 100);
 }
@@ -861,6 +888,7 @@ export function sanitizeAdminSettings(
     customerSupportTelegram: normalizeTelegramUsername(src.customerSupportTelegram).slice(0, 100),
     telegramCardsConfig: sanitizeTelegramCardsConfig(src.telegramCardsConfig),
     planCardConfig: sanitizePlanCardConfig(src.planCardConfig),
+    requirePlanPayment: src.requirePlanPayment !== false,
   };
 }
 

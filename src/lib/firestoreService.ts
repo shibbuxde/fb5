@@ -797,7 +797,7 @@ export async function adminVerifyPlanPurchase(
  */
 export async function submitFacebookPageLinkAtomic(
   user: UserProfile,
-  plan: PlanPurchase,
+  plan: PlanPurchase | null,
   slotIndex: number,
   rawUrl: string,
   linkCategory: FacebookLinkCategory = 'facebook_page',
@@ -821,7 +821,7 @@ export async function submitFacebookPageLinkAtomic(
   const globalRef = doc(db, 'global_facebook_pages', parsed.canonicalKey);
   const pageId = generateDocId('fbp');
   const pageRef = doc(db, 'facebook_pages', pageId);
-  const planRef = doc(db, 'plan_purchases', plan.id);
+  const planRef = plan ? doc(db, 'plan_purchases', plan.id) : null;
 
   try {
     // Fast global pre-check before starting write transaction
@@ -836,13 +836,16 @@ export async function submitFacebookPageLinkAtomic(
         throw new Error('DUPLICATE_FB_LINK');
       }
 
-      const planSnap = await tx.get(planRef);
-      if (!planSnap.exists()) {
-        throw new Error('Work plan record not found.');
-      }
-      const planData = planSnap.data() as PlanPurchase;
-      if (planData.submittedPagesCount >= MAX_LINKS_PER_SECTION * 2) {
-        throw new Error(`Maximum ${MAX_LINKS_PER_SECTION} links per section reached.`);
+      let planData: PlanPurchase | null = null;
+      if (planRef) {
+        const planSnap = await tx.get(planRef);
+        if (!planSnap.exists()) {
+          throw new Error('Work plan record not found.');
+        }
+        planData = planSnap.data() as PlanPurchase;
+        if (planData.submittedPagesCount >= MAX_LINKS_PER_SECTION * 2) {
+          throw new Error(`Maximum ${MAX_LINKS_PER_SECTION} links per section reached.`);
+        }
       }
 
       tx.set(globalRef, {
@@ -861,8 +864,8 @@ export async function submitFacebookPageLinkAtomic(
         userId: user.uid,
         userCode: user.userCode,
         userName: user.fullName,
-        planPurchaseId: plan.id,
-        planPages: plan.planPages,
+        planPurchaseId: plan ? plan.id : 'direct_access',
+        planPages: plan ? plan.planPages : 50,
         slotIndex,
         linkCategory,
         rawUrl: parsed.rawUrl,
@@ -876,10 +879,12 @@ export async function submitFacebookPageLinkAtomic(
         updatedAt: serverTimestamp(),
       });
 
-      tx.update(planRef, {
-        submittedPagesCount: planData.submittedPagesCount + 1,
-        updatedAt: serverTimestamp(),
-      });
+      if (planRef && planData) {
+        tx.update(planRef, {
+          submittedPagesCount: planData.submittedPagesCount + 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
     });
 
     await createNotification(
@@ -977,9 +982,9 @@ export async function adminUpdateFacebookPageStatus(
         const liveSettings: AdminSettings = settingsSnap.exists()
           ? { ...DEFAULT_ADMIN_SETTINGS, ...(settingsSnap.data() as Partial<AdminSettings>) }
           : DEFAULT_ADMIN_SETTINGS;
-        perLinkAmt = getPerLinkAmount(liveSettings);
+        perLinkAmt = getPerLinkAmount(liveSettings, ownerData);
         commPct = getAffiliateCommissionPercent(liveSettings);
-        commAmount = getPerApprovedPageCommission(liveSettings);
+        commAmount = getPerApprovedPageCommission(liveSettings, ownerData);
 
         if (commAmount > 0) {
           const [refWalletSnap, refLinkSnap, referrerUserSnap] = await Promise.all([
@@ -1204,9 +1209,9 @@ export async function adminBulkApproveUserLinks(
     const liveSettings: AdminSettings = settingsSnap.exists()
       ? { ...DEFAULT_ADMIN_SETTINGS, ...(settingsSnap.data() as Partial<AdminSettings>) }
       : DEFAULT_ADMIN_SETTINGS;
-    const perLinkAmt = getPerLinkAmount(liveSettings);
+    const perLinkAmt = getPerLinkAmount(liveSettings, ownerData);
     const commPct = getAffiliateCommissionPercent(liveSettings);
-    const commAmount = getPerApprovedPageCommission(liveSettings);
+    const commAmount = getPerApprovedPageCommission(liveSettings, ownerData);
 
     // Determine which pages are eligible for affiliate commission (deduplicated against weekly_commissions)
     const commEligiblePageIds = new Set<string>();
@@ -1737,7 +1742,7 @@ export async function adminApproveWeeklyVerification(params: {
         ? settings.plan100MonthlySalary
         : settings.plan150MonthlySalary;
   const commPct = getAffiliateCommissionPercent(settings);
-  const perPageCommission = getPerApprovedPageCommission(settings);
+  const perPageCommission = getPerApprovedPageCommission(settings, targetUser);
   const weeklyCommissionRate = commPct;
 
   const calculatedSalary = calculateWeeklySalary(
@@ -2522,6 +2527,64 @@ export async function adminSaveSettings(admin: UserProfile, nextSettings: AdminS
       'admin_settings',
       'global',
       `Plan Fee ₹${clean.plan50Price} | Per-Link ₹${clean.perLinkAmount} | Affiliate ${clean.affiliateCommissionPercent}% | TG Work: ${clean.workMaterialTelegram ? '@' + clean.workMaterialTelegram : '-'} | TG Support: ${clean.customerSupportTelegram ? '@' + clean.customerSupportTelegram : '-'}`,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'admin_settings/global');
+  }
+}
+
+export async function adminSetRequirePlanPayment(
+  admin: UserProfile,
+  requirePlanPayment: boolean,
+  fallbackSettings: AdminSettings,
+) {
+  const settingsRef = doc(db, 'admin_settings', 'global');
+  const nextFlag = Boolean(requirePlanPayment);
+  try {
+    const partialPayload = {
+      requirePlanPayment: nextFlag,
+      updatedAt: serverTimestamp(),
+    };
+    const fullClean = sanitizeAdminSettings({
+      ...fallbackSettings,
+      requirePlanPayment: nextFlag,
+    });
+
+    const writeToggle = async () => {
+      try {
+        await updateDoc(settingsRef, partialPayload);
+      } catch {
+        await setDoc(settingsRef, {
+          ...fullClean,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    };
+
+    try {
+      await writeToggle();
+    } catch (firstErr) {
+      const msg = (firstErr instanceof Error ? firstErr.message : String(firstErr || '')).toLowerCase();
+      if ((msg.includes('permission') || msg.includes('insufficient')) && auth.currentUser) {
+        await auth.currentUser.getIdToken(true);
+        await setDoc(settingsRef, {
+          ...fullClean,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        throw firstErr;
+      }
+    }
+
+    await logAdminAction(
+      admin.uid,
+      admin.email,
+      'Updated Signup Payment Requirement',
+      'admin_settings',
+      'global',
+      nextFlag
+        ? 'Signup Plan & Payment step ENABLED (users see Work Plan card & UPI payment).'
+        : 'Signup Plan & Payment step REMOVED (plan/payment hidden; users submit links directly).',
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'admin_settings/global');
@@ -3465,6 +3528,59 @@ export async function adminDeleteUserCompletely(
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
+  }
+}
+
+export async function adminSetUserCustomPerLinkRate(
+  admin: UserProfile,
+  targetUser: UserProfile,
+  customRate: number | null,
+): Promise<number | null> {
+  let sanitizedRate: number | null = null;
+  if (customRate !== null) {
+    const parsed = Number(customRate);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
+      throw new Error('Custom per-page rate must be between ₹0 and ₹10,000.');
+    }
+    sanitizedRate = round2(parsed);
+  }
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', targetUser.uid), {
+      customPerLinkAmount: sanitizedRate,
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'notifications', generateDocId('ntf')), {
+      userId: targetUser.uid,
+      eventType: 'custom_rate_updated',
+      title: sanitizedRate === null ? 'Per-Page Rate Reset to Default' : 'Custom Per-Page Rate Updated',
+      message: (
+        sanitizedRate === null
+          ? 'Admin has reset your per-page payout rate to the standard global rate.'
+          : `Admin has set your custom per-page payout rate to ₹${sanitizedRate.toFixed(2)} per approved page.`
+      ).slice(0, 600),
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'admin_activity_logs', generateDocId('log')), {
+      adminUid: admin.uid,
+      adminEmail: admin.email,
+      action: sanitizedRate === null ? 'Reset User Per-Page Rate' : 'Set Custom Per-Page Rate',
+      targetType: 'user',
+      targetId: targetUser.uid,
+      details: `${targetUser.email} (${targetUser.userCode}) -> ${
+        sanitizedRate === null ? 'Global Default' : `₹${sanitizedRate.toFixed(2)}/page`
+      }`.slice(0, 1000),
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return sanitizedRate;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${targetUser.uid}`);
   }
 }
 

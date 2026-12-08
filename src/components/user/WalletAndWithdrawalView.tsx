@@ -221,9 +221,9 @@ export function WalletAndWithdrawalView({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-pink-600 p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-pink-600 p-4 sm:p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight">
             {mode === 'wallet' ? 'Wallet & Withdraw' : 'Withdrawal Requests'}
           </h1>
           <p className="text-xs sm:text-sm text-white/90 mt-1">
@@ -231,7 +231,7 @@ export function WalletAndWithdrawalView({
             enough). Min withdrawal: {formatINR(settings.minWithdrawalLimit)}.
           </p>
         </div>
-        <div className="shrink-0 bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-5 py-3 text-right">
+        <div className="shrink-0 bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-4 sm:px-5 py-3 text-left sm:text-right">
           <div className="text-[11px] font-semibold text-white/85">Available Balance</div>
           <div className="text-2xl font-extrabold font-mono tabular-nums mt-0.5">
             {formatINR(wallet.availableBalance)}
@@ -240,7 +240,7 @@ export function WalletAndWithdrawalView({
       </div>
 
       {/* Wallet KPI Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <MetricCell
           label="Available Balance (Withdrawable)"
           value={formatINR(wallet.availableBalance)}
@@ -269,7 +269,7 @@ export function WalletAndWithdrawalView({
         {/* Withdrawal Request Box */}
         <div
           id="withdrawal-request-section"
-          className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+          className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5"
         >
           <div className="flex items-center justify-between">
             <div>
@@ -404,7 +404,7 @@ export function WalletAndWithdrawalView({
                 !selectedMethodReady ||
                 wallet.availableBalance < settings.minWithdrawalLimit
               }
-              className="w-full py-2.5 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg transition-colors"
+              className="w-full min-h-[46px] py-3 text-sm font-bold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-xl transition-colors"
             >
               {submittingWithdrawal
                 ? 'Submitting Withdrawal...'
@@ -416,7 +416,7 @@ export function WalletAndWithdrawalView({
         </div>
 
         {/* Add / Update Bank Account & UPI Details */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">

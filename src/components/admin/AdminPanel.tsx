@@ -4,12 +4,14 @@ import {
   LayoutDashboard,
   Link2,
   LogOut,
+  Menu,
   Settings,
   Sparkles,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { USD_TO_INR_RATE } from '../../lib/utils';
 import type { AdminNavView } from '../../types';
@@ -99,6 +101,7 @@ export function AdminPanel() {
   } = useApp();
   const data = useAdminData(isAdmin);
   const [inspectedUserUid, setInspectedUserUid] = useState<string | null>(null);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
 
@@ -218,13 +221,13 @@ export function AdminPanel() {
       {/* Right Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-xl border-b border-violet-100/90 px-4 sm:px-8 h-16 flex items-center justify-between gap-4 shadow-xs">
+        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-xl border-b border-violet-100/90 px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 shadow-xs">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-violet-500 via-fuchsia-500 to-blue-500 opacity-75"
           />
 
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <div className="min-w-0">
               <div className="text-sm sm:text-base font-extrabold bg-gradient-to-r from-violet-700 via-fuchsia-700 to-indigo-700 bg-clip-text text-transparent truncate">
                 {currentNav.label}
@@ -235,7 +238,7 @@ export function AdminPanel() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <div
               role="group"
               aria-label="Currency switcher"
@@ -272,55 +275,28 @@ export function AdminPanel() {
               whileHover={{ y: -1, scale: 1.02 }}
               whileTap={{ scale: 0.96 }}
               onClick={() => setPortalMode('user')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 rounded-xl shadow-md shadow-blue-500/20 transition-all whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[38px] text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 rounded-xl shadow-md shadow-blue-500/20 transition-all whitespace-nowrap"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              User View
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">User View</span>
+              <span className="sm:hidden">User</span>
             </motion.button>
             <motion.button
               type="button"
               whileHover={{ y: -1, scale: 1.02 }}
               whileTap={{ scale: 0.96 }}
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-r from-rose-600 to-pink-600 hover:brightness-110 rounded-xl shadow-md shadow-rose-500/20 transition-all whitespace-nowrap"
+              aria-label="Logout"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[38px] min-w-[38px] text-xs font-semibold text-white bg-gradient-to-r from-rose-600 to-pink-600 hover:brightness-110 rounded-xl shadow-md shadow-rose-500/20 transition-all whitespace-nowrap"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              Logout
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Logout</span>
             </motion.button>
           </div>
         </header>
 
-        {/* Mobile / Tablet Compact Nav Strip */}
-        <div className="lg:hidden bg-white/90 backdrop-blur-md border-b border-violet-100 px-3 py-2 overflow-x-auto">
-          <div className="flex items-center gap-1.5">
-            {SIMPLE_ADMIN_NAV.map((item) => {
-              const Icon = item.icon;
-              const active = effectiveView === item.id;
-              const badge = badgeByNav[item.id] || 0;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setAdminView(item.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-xl whitespace-nowrap shrink-0 transition-all ${
-                    active
-                      ? `${item.activeGradient} text-white font-semibold`
-                      : 'text-slate-700 hover:bg-violet-50 font-medium'
-                  }`}
-                >
-                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-white' : item.idleIconColor}`} />
-                  <span>{item.label}</span>
-                  {badge > 0 ? (
-                    <span className="font-mono tabular-nums font-semibold">({badge})</span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
         {/* Main Workspace Viewport */}
-        <main className="flex-1 min-w-0 p-4 sm:p-7 max-w-[1320px] w-full mx-auto">
+        <main className="flex-1 min-w-0 p-3.5 sm:p-7 pb-24 lg:pb-7 max-w-[1320px] w-full mx-auto">
           {data.loading ? (
             <div className="bg-white/90 backdrop-blur-md border border-violet-100 rounded-2xl p-10 text-center space-y-3 shadow-sm">
               <div className="w-10 h-10 mx-auto rounded-full border-4 border-violet-200 border-t-fuchsia-600 animate-spin" />
@@ -356,6 +332,182 @@ export function AdminPanel() {
           )}
         </main>
       </div>
+
+      {/* Mobile Admin More Bottom Sheet */}
+      <AnimatePresence>
+        {mobileMoreOpen ? (
+          <div className="lg:hidden fixed inset-0 z-40 flex items-end">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              className="fixed inset-0 bg-slate-950/45 backdrop-blur-[2px]"
+              onClick={() => setMobileMoreOpen(false)}
+            />
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+              className="relative w-full bg-white rounded-t-3xl shadow-2xl z-50 overflow-hidden pb-safe"
+            >
+              <div className="h-1.5 bg-gradient-to-r from-violet-600 via-fuchsia-600 to-pink-600" />
+              <div className="px-5 py-3.5 border-b border-violet-100 flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-extrabold text-slate-900">Admin Console</div>
+                  <div className="text-[11px] text-slate-500 truncate">{userProfile?.email}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMoreOpen(false)}
+                  aria-label="Close admin menu"
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 hover:bg-slate-100 rounded-xl"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-3">
+                {/* Today Pulse Strip */}
+                <div className="grid grid-cols-2 gap-2.5 text-center">
+                  <div className="bg-blue-50/80 border border-blue-200/80 rounded-xl p-3">
+                    <div className="text-[11px] font-semibold text-blue-700">Today Links</div>
+                    <div className="text-lg font-extrabold font-mono tabular-nums text-blue-950 mt-0.5">
+                      {analytics.todayLinks.length}
+                    </div>
+                  </div>
+                  <div className="bg-fuchsia-50/80 border border-fuchsia-200/80 rounded-xl p-3">
+                    <div className="text-[11px] font-semibold text-fuchsia-700">Active Today</div>
+                    <div className="text-lg font-extrabold font-mono tabular-nums text-fuchsia-950 mt-0.5">
+                      {analytics.activeUsersToday.length}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {(['name-pool', 'settings'] as AdminNavView[]).map((id) => {
+                    const item = SIMPLE_ADMIN_NAV.find((n) => n.id === id);
+                    if (!item) return null;
+                    const Icon = item.icon;
+                    const active = effectiveView === item.id;
+                    const badge = badgeByNav[item.id] || 0;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setAdminView(item.id);
+                          setMobileMoreOpen(false);
+                        }}
+                        className={`w-full min-h-[48px] flex items-center justify-between px-4 py-3 text-sm rounded-xl transition-colors ${
+                          active
+                            ? `${item.activeGradient} text-white font-semibold`
+                            : 'bg-slate-50 text-slate-800 hover:bg-violet-50 font-semibold'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Icon className={`w-4 h-4 ${active ? 'text-white' : item.idleIconColor}`} />
+                          <span>{item.label}</span>
+                        </span>
+                        {badge > 0 ? (
+                          <span
+                            className={`font-mono text-xs font-bold px-2 py-0.5 rounded-md ${
+                              active ? 'bg-white/25 text-white' : 'bg-violet-100 text-violet-800'
+                            }`}
+                          >
+                            {badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setPortalMode('user');
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    User View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Logout
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        ) : null}
+      </AnimatePresence>
+
+      {/* Fixed Thumb-Zone Mobile Bottom Tab Bar */}
+      <nav
+        aria-label="Admin mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-xl border-t border-violet-100/90 shadow-[0_-6px_24px_rgba(109,40,217,0.08)] pb-safe"
+      >
+        <div className="grid grid-cols-5 px-1.5 pt-1.5">
+          {[
+            { id: 'overview' as const, label: 'Home', icon: LayoutDashboard, color: 'text-violet-700' },
+            { id: 'work' as const, label: 'Links', icon: Link2, color: 'text-blue-600', badge: pendingLinksCount },
+            { id: 'salary-affiliate' as const, label: 'Users', icon: Users, color: 'text-indigo-600' },
+            { id: 'wallet-payouts' as const, label: 'Payouts', icon: Wallet, color: 'text-emerald-600', badge: pendingPaymentsCount },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = effectiveView === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setAdminView(tab.id);
+                  setMobileMoreOpen(false);
+                }}
+                className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors ${
+                  active ? `${tab.color} bg-violet-50/85 font-bold` : 'text-slate-500 font-medium'
+                }`}
+              >
+                <span className="relative">
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {tab.badge && tab.badge > 0 ? (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold font-mono flex items-center justify-center">
+                      {tab.badge > 9 ? '9+' : tab.badge}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="text-[10px] leading-tight truncate max-w-full">{tab.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen(true)}
+            className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors ${
+              effectiveView === 'name-pool' || effectiveView === 'settings' || mobileMoreOpen
+                ? 'text-fuchsia-700 bg-violet-50/85 font-bold'
+                : 'text-slate-500 font-medium'
+            }`}
+          >
+            <span className="relative">
+              <Menu className="w-5 h-5 shrink-0" />
+              {openTicketsCount > 0 ? (
+                <span className="absolute -top-1 -right-2 w-2 h-2 rounded-full bg-rose-600" />
+              ) : null}
+            </span>
+            <span className="text-[10px] leading-tight">More</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

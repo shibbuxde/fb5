@@ -12,6 +12,7 @@ import { UserDashboardView } from './components/user/UserDashboardView';
 import { WalletAndWithdrawalView } from './components/user/WalletAndWithdrawalView';
 import { MyActivePagesView, WorkPlansView } from './components/user/WorkPlansAndPagesView';
 import { AppProvider, useApp } from './context/AppContext';
+import { isPlanPaymentRequired } from './lib/utils';
 
 function PlatformRouter() {
   const {
@@ -23,6 +24,7 @@ function PlatformRouter() {
     retryProfileSync,
     handleLogout,
     userProfile,
+    settings,
     isAdmin,
     portalMode,
     userView,
@@ -115,18 +117,20 @@ function PlatformRouter() {
     );
   }
 
-  // Simple, Direct User Portal (Land directly on Dashboard with Photo Upload + Payment + 50/100/150 Blocks)
+  const paymentRequired = isPlanPaymentRequired(settings);
+
+  // Simple, Direct User Portal
   return (
     <>
       <AppShell>
         {userView === 'dashboard' ? (
           <UserDashboardView />
         ) : userView === 'payment' ? (
-          <PaymentPageView />
+          paymentRequired ? <PaymentPageView /> : <UserDashboardView />
         ) : userView === 'training' ? (
           <TrainingVideoView />
         ) : userView === 'work-plans' ? (
-          <WorkPlansView />
+          paymentRequired ? <WorkPlansView /> : <UserDashboardView />
         ) : userView === 'active-pages' ? (
           <MyActivePagesView />
         ) : userView === 'affiliate' ? (
