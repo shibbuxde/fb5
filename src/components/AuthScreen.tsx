@@ -24,7 +24,8 @@ import { AUTH_SHOWCASE_IMAGE } from '../lib/utils';
 type AuthTab = 'login' | 'register' | 'forgot';
 
 export function AuthScreen() {
-  const { firebaseUser, setPendingSignupMeta, pushToast, handleLogout } = useApp();
+  const { firebaseUser, isEmailVerified, retryProfileSync, setPendingSignupMeta, pushToast, handleLogout } =
+    useApp();
   const [tab, setTab] = useState<AuthTab>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -34,11 +35,30 @@ export function AuthScreen() {
   const [error, setError] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
 
+  const [checkingVerify, setCheckingVerify] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState('');
+  const [showProviderSetupHelp, setShowProviderSetupHelp] = useState(false);
+
   useEffect(() => {
     try {
-      const saved = sessionStorage.getItem('pw_pending_ref');
+      const params = new URLSearchParams(window.location.search);
+      const urlRef = params.get('ref')?.trim() || '';
+      const validUrlRef = /^[a-zA-Z0-9_-]{3,32}$/.test(urlRef) ? urlRef.toUpperCase() : '';
+      if (validUrlRef) {
+        try {
+          sessionStorage.setItem('pw_pending_ref', validUrlRef);
+          localStorage.setItem('pw_pending_ref', validUrlRef);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      const saved =
+        validUrlRef ||
+        sessionStorage.getItem('pw_pending_ref') ||
+        localStorage.getItem('pw_pending_ref') ||
+        '';
       if (saved) {
-        setReferralCode(saved);
+        setReferralCode(saved.toUpperCase());
         setTab('register');
       }
     } catch {
@@ -49,10 +69,25 @@ export function AuthScreen() {
   const handleGoogleSignIn = async () => {
     setError('');
     setInfoMessage('');
+    setShowProviderSetupHelp(false);
     setLoading(true);
     try {
+      let resolvedRef = referralCode.trim().toUpperCase();
+      if (!resolvedRef) {
+        try {
+          const urlRef = new URLSearchParams(window.location.search).get('ref')?.trim() || '';
+          resolvedRef = (
+            (/^[a-zA-Z0-9_-]{3,32}$/.test(urlRef) ? urlRef : '') ||
+            sessionStorage.getItem('pw_pending_ref') ||
+            localStorage.getItem('pw_pending_ref') ||
+            ''
+          ).toUpperCase();
+        } catch {
+          // Ignore
+        }
+      }
       setPendingSignupMeta({
-        referralCodeInput: referralCode.trim().toUpperCase(),
+        referralCodeInput: resolvedRef,
       });
       await signInWithPopup(auth, googleProvider);
       pushToast('success', 'Signed in with Google', 'Welcome to Facebook Earner.');
@@ -75,6 +110,7 @@ export function AuthScreen() {
     e.preventDefault();
     setError('');
     setInfoMessage('');
+    setShowProviderSetupHelp(false);
     setLoading(true);
 
     try {
@@ -95,7 +131,7 @@ export function AuthScreen() {
         await updateProfile(cred.user, { displayName: fullName.trim() });
         await sendEmailVerification(cred.user);
         setInfoMessage(
-          'Account created! A verification link has been sent to your email address. Please verify your email and click Refresh below.',
+          'Account created! A verification link has been sent to your email address. Please verify your email and click "I Verified — Continue" below.',
         );
       } else {
         await sendPasswordResetEmail(auth, email.trim());
@@ -106,13 +142,16 @@ export function AuthScreen() {
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : 'Authentication failed.';
       if (raw.includes('operation-not-allowed')) {
+        setShowProviderSetupHelp(true);
         setError(
-          'Email/Password sign-in is not yet enabled in your Firebase Console (Authentication → Sign-in method → Enable Email/Password). You can use "Sign in with Google" immediately right now.',
+          'Email/Password sign-in is not yet enabled in your Firebase project. Enable it in Firebase Console → Authentication → Sign-in method → Email/Password → Enable → Save, or use "Sign in with Google" right now.',
         );
       } else if (raw.includes('invalid-credential') || raw.includes('wrong-password')) {
         setError('Invalid email address or password.');
       } else if (raw.includes('email-already-in-use')) {
-        setError('An account with this email already exists. Please sign in instead.');
+        setError(
+          'This email is already registered with login credentials. Please use Sign In (or Continue with Google) — if your previous account was deleted, signing in will start a brand-new profile.',
+        );
       } else {
         setError(raw.replace('Firebase: ', ''));
       }
@@ -122,39 +161,57 @@ export function AuthScreen() {
   };
 
   // Unverified Email/Password gate
-  if (firebaseUser && !firebaseUser.emailVerified) {
+  if (firebaseUser && !isEmailVerified) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-8 space-y-5">
-          <div className="w-11 h-11 rounded-lg bg-violet-50 border border-violet-200 flex items-center justify-center text-violet-700">
+      <div className="min-h-screen bg-vibrant-canvas flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white/95 backdrop-blur-md border border-indigo-100 rounded-2xl p-8 space-y-5 shadow-xl">
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500 to-fuchsia-600 flex items-center justify-center text-white shadow-md">
             <Mail className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Verify Your Email Address</h1>
+            <h1 className="text-xl font-extrabold text-slate-900">Verify Your Email Address</h1>
             <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
               We sent a verification link to{' '}
               <span className="font-semibold text-slate-900">{firebaseUser.email}</span>. Click the
-              link in your inbox to activate your account and access training.
+              link in your inbox (or Spam folder) to activate your account and access your workspace.
             </p>
           </div>
+          {verifyNotice ? (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 leading-relaxed">
+              {verifyNotice}
+            </div>
+          ) : null}
           <div className="flex flex-col sm:flex-row gap-3">
             <button
               type="button"
+              disabled={checkingVerify}
               onClick={async () => {
-                await firebaseUser.reload();
-                window.location.reload();
+                setCheckingVerify(true);
+                setVerifyNotice('');
+                try {
+                  const verified = await retryProfileSync();
+                  if (!verified) {
+                    setVerifyNotice(
+                      'Your email is not verified yet. Please click the verification link sent to your inbox (check Spam/Promotions too), then tap "I Verified — Continue" again.',
+                    );
+                  }
+                } catch {
+                  setVerifyNotice('Could not verify status right now. Please try again in a moment.');
+                } finally {
+                  setCheckingVerify(false);
+                }
               }}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 rounded-lg transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-60 rounded-xl shadow-md transition-all"
             >
-              <RefreshCw className="w-4 h-4" />
-              I Verified — Continue
+              <RefreshCw className={`w-4 h-4 ${checkingVerify ? 'animate-spin' : ''}`} />
+              {checkingVerify ? 'Checking...' : 'I Verified — Continue'}
             </button>
             <button
               type="button"
               onClick={async () => {
                 try {
                   await sendEmailVerification(firebaseUser);
-                  pushToast('success', 'Verification Email Sent', 'Check your inbox.');
+                  pushToast('success', 'Verification Email Sent', 'Check your inbox and Spam folder.');
                 } catch (err) {
                   pushToast(
                     'error',
@@ -163,7 +220,7 @@ export function AuthScreen() {
                   );
                 }
               }}
-              className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              className="px-4 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
             >
               Resend Link
             </button>
@@ -203,14 +260,15 @@ export function AuthScreen() {
 
           <div className="mt-10 max-w-lg">
             <p className="text-xs font-bold text-amber-200 mb-3">
-              50 / 100 / 150 Page Management · Direct Affiliate · Weekly Payouts
+              Single Work Plan · Unlimited Facebook Page Links · Weekly Payouts
             </p>
             <h1 className="text-4xl font-extrabold tracking-tight text-white leading-[1.12]">
               Vibrant Facebook Page Management &amp; Weekly Earnings
             </h1>
             <p className="text-sm text-white/90 mt-4 leading-relaxed">
-              Manage 50, 100, or 150 unique Facebook Pages, track per-link approvals in real time,
-              earn weekly salary and affiliate commissions, and withdraw directly to your Bank or UPI.
+              Activate one simple work plan, submit unlimited unique Facebook Page links, track
+              per-link approvals in real time, earn weekly salary and affiliate commissions, and
+              withdraw directly to your Bank or UPI.
             </p>
           </div>
 
@@ -235,16 +293,16 @@ export function AuthScreen() {
           className="relative z-10 grid grid-cols-3 gap-4 pt-7 border-t border-white/25"
         >
           <div className="rounded-xl bg-white/15 backdrop-blur-xs border border-white/20 p-3.5">
-            <div className="text-lg font-extrabold font-mono tabular-nums text-white">₹5,500–₹18k</div>
-            <div className="text-xs text-white/85 mt-0.5">Monthly Salary Plans</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-white">1 Plan</div>
+            <div className="text-xs text-white/85 mt-0.5">Simple One-Time Fee</div>
           </div>
           <div className="rounded-xl bg-white/15 backdrop-blur-xs border border-white/20 p-3.5">
-            <div className="text-lg font-extrabold font-mono tabular-nums text-white">50 / 100 / 150</div>
-            <div className="text-xs text-white/85 mt-0.5">Page Management</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-white">Unlimited</div>
+            <div className="text-xs text-white/85 mt-0.5">Facebook Page Links</div>
           </div>
           <div className="rounded-xl bg-white/15 backdrop-blur-xs border border-white/20 p-3.5">
-            <div className="text-lg font-extrabold font-mono tabular-nums text-white">₹200–₹750</div>
-            <div className="text-xs text-white/85 mt-0.5">Weekly Affiliate</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-white">Weekly</div>
+            <div className="text-xs text-white/85 mt-0.5">Bank / UPI Payouts</div>
           </div>
         </motion.div>
       </div>
@@ -458,7 +516,19 @@ export function AuthScreen() {
               {error ? (
                 <div className="flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
+                  <div className="space-y-2">
+                    <div>{error}</div>
+                    {showProviderSetupHelp ? (
+                      <a
+                        href="https://console.firebase.google.com/project/tokyo-wharf-08chg/authentication/providers"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-bold text-indigo-700 hover:text-indigo-900 underline"
+                      >
+                        Open Firebase Sign-in Providers Console →
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
 

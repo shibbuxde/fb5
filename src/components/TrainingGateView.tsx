@@ -13,16 +13,25 @@ import {
   Video,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { submitTrainingPayment } from '../lib/firestoreService';
-import { compressImageToDataUrl, formatINR, formatTimestamp } from '../lib/utils';
+import { enrollWorkPlan } from '../lib/firestoreService';
+import { compressImageToDataUrl, formatINR, formatTimestamp, getPerLinkAmount, getSinglePlanConfig } from '../lib/utils';
 import { DefaultPaymentQrSvg, StatusText } from './CommonUI';
+import { TelegramSupportCards } from './user/ProfileAndSupportView';
 
 /**
- * Dedicated Payment Page — opens directly when user clicks the Payment button.
- * Displays live Admin UPI QR Code, UPI ID copy, UTR input, receipt upload, and payment history.
+ * Single Unlimited Links Work Plan Payment Page:
+ * User signs up -> Pays ONCE for the Unlimited Links Work Plan ->
+ * Admin verifies payment -> Unlimited Facebook Page Links & Training Videos unlock automatically (NO extra fees).
  */
 export function PaymentPageView() {
-  const { userProfile, settings, trainingPurchases, pushToast, setUserView } = useApp();
+  const {
+    userProfile,
+    settings,
+    planPurchases,
+    pushToast,
+    setUserView,
+  } = useApp();
+
   const [utrNumber, setUtrNumber] = useState('');
   const [receiptUrl, setReceiptUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -31,10 +40,15 @@ export function PaymentPageView() {
 
   if (!userProfile) return null;
 
-  const isVerified = userProfile.trainingVerified;
-  const latestPurchase = trainingPurchases[0] || null;
-  const isPending =
-    !isVerified && (userProfile.trainingStatus === 'pending' || latestPurchase?.status === 'pending');
+  const approvedPlan = planPurchases.find((p) => p.paymentStatus === 'approved') || null;
+  const pendingPlan = planPurchases.find((p) => p.paymentStatus === 'pending') || null;
+  const isVerified = Boolean(approvedPlan);
+  const isPending = !isVerified && Boolean(pendingPlan);
+
+  const singlePlan = getSinglePlanConfig(settings);
+  const perLinkRate = getPerLinkAmount(settings);
+  const payableAmount = singlePlan.price;
+  const isFreePlan = payableAmount <= 0;
 
   const handleCopyUpi = () => {
     navigator.clipboard.writeText(settings.paymentUpiId || 'facebookearner@upi');
@@ -57,21 +71,36 @@ export function PaymentPageView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (utrNumber.trim().length < 4) {
+    if (!isFreePlan && utrNumber.trim().length < 4) {
       setError('Please enter a valid 12-digit UPI UTR / Transaction Reference Number.');
       return;
     }
     setError('');
     setSubmitting(true);
     try {
-      await submitTrainingPayment(userProfile, settings.trainingPrice, utrNumber.trim(), receiptUrl);
+      await enrollWorkPlan(
+        userProfile,
+        settings,
+        50,
+        isFreePlan ? '' : utrNumber.trim(),
+        isFreePlan ? '' : receiptUrl,
+      );
       setUtrNumber('');
       setReceiptUrl('');
-      pushToast(
-        'success',
-        'Payment Submitted!',
-        'Admin will verify your UTR and activate your account shortly.',
-      );
+      if (isFreePlan) {
+        pushToast(
+          'success',
+          'Unlimited Links Plan Activated!',
+          'Now submit unlimited Facebook Page links on your Dashboard to start work.',
+        );
+        setUserView('dashboard');
+      } else {
+        pushToast(
+          'success',
+          'Plan Payment Submitted!',
+          'Admin will verify your UTR and unlock unlimited Facebook Page link submissions shortly.',
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Payment submission failed.');
     } finally {
@@ -82,58 +111,96 @@ export function PaymentPageView() {
   return (
     <div className="space-y-6">
       {/* Vibrant Header Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-pink-600 to-rose-600 p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-bold text-white/90">
             <CreditCard className="w-4 h-4" />
-            <span>Official UPI Payment Page</span>
+            <span>{singlePlan.card.badgeText}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Complete Your Payment ({formatINR(settings.trainingPrice)})
+            {isVerified
+              ? `${singlePlan.card.planTitle} — Active`
+              : `${singlePlan.card.planTitle} (${payableAmount > 0 ? formatINR(payableAmount) : singlePlan.card.feeCardFreeText})`}
           </h1>
           <p className="text-xs sm:text-sm text-white/90 max-w-2xl">
-            Scan the QR code below using PhonePe, Google Pay, or Paytm, pay{' '}
-            <span className="font-mono font-bold">{formatINR(settings.trainingPrice)}</span>, and
-            submit your UTR number to activate 50 / 100 / 150 Page Management &amp; Training Videos.
+            Sirf ek hi plan hai — one-time payment karein aur Admin verification ke baad unlimited
+            unique Facebook Page links submit karke apna kaam start karein. Koi extra fee nahi.
           </p>
         </div>
         <div className="shrink-0 bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-4 py-3 text-center">
-          <div className="text-[11px] font-semibold text-white/85">Payment Status</div>
+          <div className="text-[11px] font-semibold text-white/85">Plan Payment Status</div>
           <div className="text-sm font-extrabold mt-0.5">
-            {isVerified ? 'Verified & Active' : isPending ? 'Pending Approval' : 'Not Paid Yet'}
+            {isVerified
+              ? 'Verified & Active'
+              : isPending
+                ? singlePlan.card.pendingBadgeText
+                : 'Pay Once & Unlock'}
           </div>
         </div>
       </div>
 
-      {isVerified ? (
+      {isVerified && approvedPlan ? (
         <div className="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
             <div>
               <div className="text-sm font-bold text-emerald-950">
-                Your Payment is Verified — Lifetime Access Unlocked!
+                Payment Verified — {singlePlan.card.planTitle} is Active!
               </div>
               <p className="text-xs text-emerald-800 mt-0.5">
-                You can now select 50, 100, or 150 Page Management on Dashboard, submit Facebook
-                page links, and watch all Training Videos.
+                Aapki payment verify ho chuki hai. Ab Dashboard par jaakar jitne chahein utne unique
+                Facebook Page links submit karein aur apna kaam start karein. Koi extra payment nahi
+                karna hai.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setUserView('dashboard')}
-            className="px-4 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl whitespace-nowrap shrink-0"
+            className="px-4 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 rounded-xl whitespace-nowrap shrink-0"
           >
-            Go to Dashboard →
+            Submit Links →
           </button>
         </div>
       ) : null}
+
+      {/* Single Plan Highlights Strip */}
+      <div className="bg-white border border-indigo-100 rounded-2xl p-5 shadow-xs">
+        <div className="grid sm:grid-cols-4 gap-3.5 text-xs">
+          <div className="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3.5">
+            <div className="text-slate-500 font-semibold">{singlePlan.card.feeCardLabel}</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-indigo-700 mt-0.5">
+              {payableAmount > 0 ? formatINR(payableAmount) : singlePlan.card.feeCardFreeText}
+            </div>
+          </div>
+          <div className="rounded-xl bg-fuchsia-50/70 border border-fuchsia-100 p-3.5">
+            <div className="text-slate-500 font-semibold">{singlePlan.card.linksCardLabel}</div>
+            <div className="text-lg font-extrabold text-fuchsia-700 mt-0.5">
+              {singlePlan.card.linksCardValue}
+            </div>
+          </div>
+          <div className="rounded-xl bg-blue-50/70 border border-blue-100 p-3.5">
+            <div className="text-slate-500 font-semibold">{singlePlan.card.perLinkCardLabel}</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-blue-700 mt-0.5">
+              {formatINR(perLinkRate)}
+            </div>
+          </div>
+          <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3.5">
+            <div className="text-slate-500 font-semibold">{singlePlan.card.affiliateCardLabel}</div>
+            <div className="text-lg font-extrabold font-mono tabular-nums text-emerald-700 mt-0.5">
+              {singlePlan.affiliateCommissionPercent}% ({formatINR(singlePlan.perApprovedPageCommission)}/pg)
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* Main 2-Column QR + UTR Submission Split */}
       <div className="grid lg:grid-cols-12 gap-6 items-start">
         {/* Left: Live UPI QR Code Card */}
         <div className="lg:col-span-5 bg-white border-2 border-blue-100 rounded-2xl p-6 shadow-xs flex flex-col items-center text-center space-y-4">
-          <div className="text-sm font-extrabold text-slate-900">Scan QR Code to Pay</div>
+          <div className="text-sm font-extrabold text-slate-900">
+            1. Scan QR Code to Activate Unlimited Links Plan
+          </div>
 
           <div className="p-3 bg-gradient-to-br from-blue-50 via-pink-50 to-rose-50 border-2 border-pink-200 rounded-2xl">
             {settings.paymentQrImageUrl ? (
@@ -148,10 +215,12 @@ export function PaymentPageView() {
             )}
           </div>
 
-          <div className="w-full bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-2">
-            <div className="text-xs font-semibold text-blue-800">Payable Amount</div>
+          <div className="w-full bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-1.5">
+            <div className="text-xs font-semibold text-blue-800">
+              Total Payable (Unlimited Links Work Plan)
+            </div>
             <div className="text-3xl font-extrabold font-mono tabular-nums text-blue-700">
-              {formatINR(settings.trainingPrice)}
+              {payableAmount > 0 ? formatINR(payableAmount) : '₹0 (Free)'}
             </div>
             <div className="text-xs font-semibold text-slate-800">
               {settings.paymentMerchantName || 'Facebook Earner Operations'}
@@ -178,7 +247,7 @@ export function PaymentPageView() {
           <p className="text-xs text-slate-600 leading-relaxed">{settings.paymentInstructions}</p>
         </div>
 
-        {/* Right: Submit UTR Form + Payment History */}
+        {/* Right: Submit UTR Form + Plan Payment History */}
         <div className="lg:col-span-7 space-y-6">
           <form
             onSubmit={handleSubmit}
@@ -186,71 +255,87 @@ export function PaymentPageView() {
           >
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Submit Payment Proof (UTR / Reference)
+                2. Submit Payment Proof (UTR / Reference)
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                After paying {formatINR(settings.trainingPrice)} via UPI, enter your 12-digit UTR
-                number below for quick Admin verification.
+                {isFreePlan
+                  ? 'This Unlimited Links Work Plan is currently free (₹0). Click below to activate immediately.'
+                  : `Pay ${formatINR(payableAmount)} via UPI, then submit your 12-digit UTR below for Admin verification.`}
               </p>
             </div>
 
-            {isPending ? (
+            {isPending && pendingPlan ? (
               <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900">
                 <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                 <div>
-                  <div className="font-bold">Payment Already Under Review</div>
+                  <div className="font-bold">
+                    Unlimited Links Plan Payment Under Verification
+                  </div>
                   <div className="mt-0.5">
-                    UTR <span className="font-mono font-bold">{latestPurchase?.utrNumber}</span> is
-                    queued for Admin verification. You will be unlocked right after approval.
+                    Amount <span className="font-mono font-bold">{formatINR(pendingPlan.planPrice)}</span> ·
+                    UTR <span className="font-mono font-bold">{pendingPlan.utrNumber}</span> is
+                    waiting for Admin verification. Verify hote hi aap unlimited links submit kar
+                    sakenge.
                   </div>
                 </div>
               </div>
             ) : null}
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                UPI UTR / Transaction Reference Number *
-              </label>
-              <input
-                type="text"
-                required
-                value={utrNumber}
-                onChange={(e) => setUtrNumber(e.target.value)}
-                placeholder="e.g., 421983746512"
-                className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-pink-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Payment Screenshot (Optional)
-              </label>
-              <label className="flex items-center justify-center gap-2 px-4 py-3.5 border-2 border-dashed border-blue-200 hover:border-pink-400 rounded-xl text-xs font-semibold text-blue-700 hover:text-pink-700 bg-blue-50/40 cursor-pointer transition-colors">
-                <Upload className="w-4 h-4" />
-                <span>
-                  {receiptUrl
-                    ? 'Screenshot attached — click to change'
-                    : 'Upload UPI Payment Screenshot (JPG / PNG)'}
-                </span>
-                <input type="file" accept="image/*" onChange={handleReceiptFile} className="hidden" />
-              </label>
-              {receiptUrl ? (
-                <div className="mt-2.5 flex items-center gap-3">
-                  <img
-                    src={receiptUrl}
-                    alt="Receipt preview"
-                    className="w-16 h-16 object-cover rounded-xl border border-slate-200"
+            {!isFreePlan ? (
+              <>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    UPI UTR / Transaction Reference Number *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    disabled={isVerified || isPending}
+                    value={utrNumber}
+                    onChange={(e) => setUtrNumber(e.target.value)}
+                    placeholder="e.g., 421983746512"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-pink-600 disabled:bg-slate-50"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setReceiptUrl('')}
-                    className="text-xs font-bold text-rose-700 hover:underline"
-                  >
-                    Remove screenshot
-                  </button>
                 </div>
-              ) : null}
-            </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Payment Screenshot (Optional)
+                  </label>
+                  <label className="flex items-center justify-center gap-2 px-4 py-3.5 border-2 border-dashed border-blue-200 hover:border-pink-400 rounded-xl text-xs font-semibold text-blue-700 hover:text-pink-700 bg-blue-50/40 cursor-pointer transition-colors">
+                    <Upload className="w-4 h-4" />
+                    <span>
+                      {receiptUrl
+                        ? 'Screenshot attached — click to change'
+                        : 'Upload UPI Payment Screenshot (JPG / PNG)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={isVerified || isPending}
+                      onChange={handleReceiptFile}
+                      className="hidden"
+                    />
+                  </label>
+                  {receiptUrl ? (
+                    <div className="mt-2.5 flex items-center gap-3">
+                      <img
+                        src={receiptUrl}
+                        alt="Receipt preview"
+                        className="w-16 h-16 object-cover rounded-xl border border-slate-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setReceiptUrl('')}
+                        className="text-xs font-bold text-rose-700 hover:underline"
+                      >
+                        Remove screenshot
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
 
             {error ? (
               <div className="flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">
@@ -261,40 +346,48 @@ export function PaymentPageView() {
 
             <button
               type="submit"
-              disabled={submitting || isVerified}
-              className="w-full py-3 text-sm font-extrabold text-white bg-gradient-to-r from-blue-600 via-pink-600 to-rose-600 hover:from-blue-700 hover:via-pink-700 hover:to-rose-700 disabled:opacity-50 rounded-xl shadow-sm transition-all"
+              disabled={submitting || isVerified || isPending}
+              className="w-full py-3 text-sm font-extrabold text-white bg-gradient-to-r from-blue-600 via-fuchsia-600 to-rose-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-sm transition-all"
             >
               {isVerified
-                ? 'Payment Already Verified'
-                : submitting
-                  ? 'Submitting Payment...'
-                  : `Submit ${formatINR(settings.trainingPrice)} Payment`}
+                ? 'Unlimited Links Plan Verified & Active'
+                : isPending
+                  ? 'Waiting for Admin Verification...'
+                  : submitting
+                    ? 'Submitting...'
+                    : isFreePlan
+                      ? 'Activate Unlimited Links Plan (₹0)'
+                      : `Submit Plan Payment (${formatINR(payableAmount)})`}
             </button>
           </form>
 
-          {/* Payment History */}
+          {/* Plan Payment History */}
           <div className="bg-white border border-blue-100 rounded-2xl p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-extrabold text-slate-900">Your Payment History</h2>
               <ShieldCheck className="w-4 h-4 text-blue-600" />
             </div>
-            {trainingPurchases.length === 0 ? (
+            {planPurchases.length === 0 ? (
               <p className="text-xs text-slate-500">
-                No payments submitted yet. Pay using the QR code above and enter your UTR.
+                No payments submitted yet. Scan the QR code above, pay once, and submit your UTR to
+                unlock unlimited Facebook Page links.
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {trainingPurchases.map((p) => (
+                {planPurchases.map((p) => (
                   <div key={p.id} className="py-3 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold font-mono tabular-nums text-slate-900">
-                        {formatINR(p.amount)}
+                      <span className="text-sm font-bold text-slate-900">
+                        Unlimited Links Plan ·{' '}
+                        <span className="font-mono tabular-nums text-indigo-700">
+                          {formatINR(p.planPrice)}
+                        </span>
                       </span>
                       <StatusText
                         status={
-                          p.status === 'verified'
+                          p.paymentStatus === 'approved'
                             ? 'Verified'
-                            : p.status === 'rejected'
+                            : p.paymentStatus === 'rejected'
                               ? 'Rejected'
                               : 'Pending Verification'
                         }
@@ -352,7 +445,7 @@ export function TrainingVideoView() {
             onClick={() => setUserView('payment')}
             className="px-5 py-2.5 text-xs sm:text-sm font-extrabold text-rose-700 bg-white hover:bg-rose-50 rounded-xl shadow-sm whitespace-nowrap shrink-0"
           >
-            Pay {formatINR(settings.trainingPrice)} to Unlock Videos
+            Choose Plan &amp; Pay to Unlock Videos
           </button>
         ) : (
           <div className="px-4 py-2 bg-white/15 border border-white/25 rounded-xl text-xs font-bold whitespace-nowrap shrink-0">
@@ -360,6 +453,9 @@ export function TrainingVideoView() {
           </div>
         )}
       </div>
+
+      {/* Work Material & Customer Support Telegram Cards */}
+      <TelegramSupportCards compact />
 
       {/* Training Videos Grid */}
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">

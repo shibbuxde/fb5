@@ -22,10 +22,11 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'shibbuxorg@gmail.com' ||
-        request.auth.token.email == 'r2046347@gmail.com'
-      );
+      return isVerified() &&
+        request.auth.token.email is string && (
+          request.auth.token.email.lower() == 'shibbuxorg@gmail.com' ||
+          request.auth.token.email.lower() == 'r2046347@gmail.com'
+        );
     }
 
     function isAdmin() {
@@ -50,7 +51,7 @@ service cloud.firestore {
     }
 
     function optStr(data, key, maxLen) {
-      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
     }
 
     function reqNum(data, key, minVal, maxVal) {
@@ -90,55 +91,28 @@ service cloud.firestore {
     }
 
     function isValidAdminSettings(data) {
-      return data.keys().hasAll([
+      return data.keys().hasOnly([
           'trainingTitle', 'trainingDescription', 'trainingBenefits', 'trainingAccessDetails',
           'trainingContentModules', 'trainingPrice', 'trainingThumbnailUrl', 'paymentQrImageUrl',
           'paymentUpiId', 'paymentMerchantName', 'paymentInstructions',
           'plan50Price', 'plan100Price', 'plan150Price',
           'plan50MonthlySalary', 'plan100MonthlySalary', 'plan150MonthlySalary',
           'plan50WeeklyCommission', 'plan100WeeklyCommission', 'plan150WeeklyCommission',
+          'perLinkAmount', 'affiliateCommissionPercent',
           'minWithdrawalLimit', 'weeklyPayoutDay', 'weeklyPayoutTime', 'workDurationDays',
-          'workInstructionsGlobal', 'updatedAt'
+          'workInstructionsGlobal', 'workMaterialTelegram', 'customerSupportTelegram',
+          'telegramCardsConfig', 'planCardConfig', 'updatedAt'
         ]) &&
-        data.keys().hasOnly([
-          'trainingTitle', 'trainingDescription', 'trainingBenefits', 'trainingAccessDetails',
-          'trainingContentModules', 'trainingPrice', 'trainingThumbnailUrl', 'paymentQrImageUrl',
-          'paymentUpiId', 'paymentMerchantName', 'paymentInstructions',
-          'plan50Price', 'plan100Price', 'plan150Price',
-          'plan50MonthlySalary', 'plan100MonthlySalary', 'plan150MonthlySalary',
-          'plan50WeeklyCommission', 'plan100WeeklyCommission', 'plan150WeeklyCommission',
-          'perLinkAmount',
-          'minWithdrawalLimit', 'weeklyPayoutDay', 'weeklyPayoutTime', 'workDurationDays',
-          'workInstructionsGlobal', 'updatedAt'
-        ]) &&
-        reqStr(data, 'trainingTitle', 1, 200) &&
-        reqStr(data, 'trainingDescription', 1, 4000) &&
-        data.trainingBenefits is list && data.trainingBenefits.size() <= 20 &&
-        (data.trainingBenefits.size() == 0 || data.trainingBenefits[0] is string) &&
-        reqStr(data, 'trainingAccessDetails', 0, 2000) &&
-        data.trainingContentModules is list && data.trainingContentModules.size() <= 30 &&
-        (data.trainingContentModules.size() == 0 || data.trainingContentModules[0] is map) &&
-        reqNum(data, 'trainingPrice', 0, 1000000) &&
-        reqStr(data, 'trainingThumbnailUrl', 0, 350000) &&
-        reqStr(data, 'paymentQrImageUrl', 0, 350000) &&
-        reqStr(data, 'paymentUpiId', 0, 120) &&
-        reqStr(data, 'paymentMerchantName', 0, 120) &&
-        reqStr(data, 'paymentInstructions', 0, 1000) &&
-        reqNum(data, 'plan50Price', 0, 1000000) &&
-        reqNum(data, 'plan100Price', 0, 1000000) &&
-        reqNum(data, 'plan150Price', 0, 1000000) &&
-        reqNum(data, 'plan50MonthlySalary', 0, 1000000) &&
-        reqNum(data, 'plan100MonthlySalary', 0, 1000000) &&
-        reqNum(data, 'plan150MonthlySalary', 0, 1000000) &&
-        reqNum(data, 'plan50WeeklyCommission', 0, 1000000) &&
-        reqNum(data, 'plan100WeeklyCommission', 0, 1000000) &&
-        reqNum(data, 'plan150WeeklyCommission', 0, 1000000) &&
+        (!('trainingTitle' in data) || (data.trainingTitle is string && data.trainingTitle.size() <= 200)) &&
+        (!('trainingPrice' in data) || (data.trainingPrice is number && data.trainingPrice >= 0 && data.trainingPrice <= 1000000)) &&
+        (!('plan50Price' in data) || (data.plan50Price is number && data.plan50Price >= 0 && data.plan50Price <= 1000000)) &&
         (!('perLinkAmount' in data) || (data.perLinkAmount is number && data.perLinkAmount >= 0 && data.perLinkAmount <= 10000)) &&
-        reqNum(data, 'minWithdrawalLimit', 0, 1000000) &&
-        reqStr(data, 'weeklyPayoutDay', 1, 30) &&
-        reqStr(data, 'weeklyPayoutTime', 1, 40) &&
-        reqNum(data, 'workDurationDays', 1, 31) &&
-        reqStr(data, 'workInstructionsGlobal', 0, 5000) &&
+        (!('affiliateCommissionPercent' in data) || (data.affiliateCommissionPercent is number && data.affiliateCommissionPercent >= 0 && data.affiliateCommissionPercent <= 100)) &&
+        (!('minWithdrawalLimit' in data) || (data.minWithdrawalLimit is number && data.minWithdrawalLimit >= 0 && data.minWithdrawalLimit <= 1000000)) &&
+        (!('workMaterialTelegram' in data) || (data.workMaterialTelegram is string && data.workMaterialTelegram.size() <= 100)) &&
+        (!('customerSupportTelegram' in data) || (data.customerSupportTelegram is string && data.customerSupportTelegram.size() <= 100)) &&
+        (!('telegramCardsConfig' in data) || (data.telegramCardsConfig is map && data.telegramCardsConfig.size() <= 12)) &&
+        (!('planCardConfig' in data) || (data.planCardConfig is map && data.planCardConfig.size() <= 24)) &&
         data.updatedAt is timestamp;
     }
 
@@ -250,7 +224,7 @@ service cloud.firestore {
         data.workStarted is bool &&
         optStr(data, 'workStartedAt', 64) &&
         optStr(data, 'currentWeekKey', 40) &&
-        reqNum(data, 'submittedPagesCount', 0, 150) &&
+        reqNum(data, 'submittedPagesCount', 0, 100000) &&
         optStr(data, 'adminNote', 500) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -262,16 +236,17 @@ service cloud.firestore {
           'rawUrl', 'normalizedUrl', 'canonicalKey', 'status', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'userId', 'userCode', 'userName', 'planPurchaseId', 'planPages', 'slotIndex',
+          'userId', 'userCode', 'userName', 'planPurchaseId', 'planPages', 'slotIndex', 'linkCategory',
           'rawUrl', 'normalizedUrl', 'canonicalKey', 'status', 'rejectionReason',
-          'lastWorkDate', 'totalApprovedTasks', 'createdAt', 'updatedAt'
+          'lastWorkDate', 'totalApprovedTasks', 'commissionCredited', 'createdAt', 'updatedAt'
         ]) &&
         reqStr(data, 'userId', 1, 128) &&
         reqStr(data, 'userCode', 3, 32) &&
         optStr(data, 'userName', 120) &&
         reqStr(data, 'planPurchaseId', 1, 128) &&
         data.planPages in [50, 100, 150] &&
-        reqNum(data, 'slotIndex', 1, 150) &&
+        reqNum(data, 'slotIndex', 1, 300) &&
+        (!('linkCategory' in data) || data.linkCategory in ['facebook_page', 'facebook_id']) &&
         isFacebookPageUrl(data.rawUrl) &&
         isNormalizedFacebookUrl(data.normalizedUrl) &&
         isValidId(data.canonicalKey) &&
@@ -282,6 +257,7 @@ service cloud.firestore {
         optStr(data, 'rejectionReason', 400) &&
         optStr(data, 'lastWorkDate', 40) &&
         (!('totalApprovedTasks' in data) || reqNum(data, 'totalApprovedTasks', 0, 100000)) &&
+        (!('commissionCredited' in data) || data.commissionCredited is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -291,11 +267,12 @@ service cloud.firestore {
           'canonicalKey', 'normalizedUrl', 'rawUrl', 'ownerUserId', 'ownerUserCode', 'pageDocId', 'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'canonicalKey', 'normalizedUrl', 'rawUrl', 'ownerUserId', 'ownerUserCode', 'ownerName', 'pageDocId', 'createdAt'
+          'canonicalKey', 'normalizedUrl', 'rawUrl', 'linkCategory', 'ownerUserId', 'ownerUserCode', 'ownerName', 'pageDocId', 'createdAt'
         ]) &&
         isValidId(data.canonicalKey) &&
         isNormalizedFacebookUrl(data.normalizedUrl) &&
         isFacebookPageUrl(data.rawUrl) &&
+        (!('linkCategory' in data) || data.linkCategory in ['facebook_page', 'facebook_id']) &&
         reqStr(data, 'ownerUserId', 1, 128) &&
         reqStr(data, 'ownerUserCode', 3, 32) &&
         optStr(data, 'ownerName', 120) &&
@@ -364,10 +341,10 @@ service cloud.firestore {
         reqStr(data, 'planPurchaseId', 1, 128) &&
         data.planPages in [50, 100, 150] &&
         reqStr(data, 'weekKey', 4, 32) &&
-        reqNum(data, 'totalSubmittedPages', 0, 150) &&
-        reqNum(data, 'verifiedActivePages', 0, 150) &&
-        (!('deactivatedPages' in data) || reqNum(data, 'deactivatedPages', 0, 150)) &&
-        (!('rejectedPages' in data) || reqNum(data, 'rejectedPages', 0, 150)) &&
+        reqNum(data, 'totalSubmittedPages', 0, 100000) &&
+        reqNum(data, 'verifiedActivePages', 0, 100000) &&
+        (!('deactivatedPages' in data) || reqNum(data, 'deactivatedPages', 0, 100000)) &&
+        (!('rejectedPages' in data) || reqNum(data, 'rejectedPages', 0, 100000)) &&
         reqNum(data, 'monthlySalaryRate', 0, 1000000) &&
         reqNum(data, 'weeklyCommissionRate', 0, 1000000) &&
         reqNum(data, 'calculatedSalary', 0, 1000000) &&
@@ -395,7 +372,7 @@ service cloud.firestore {
         reqStr(data, 'verificationId', 1, 128) &&
         reqStr(data, 'weekKey', 4, 32) &&
         data.planPages in [50, 100, 150] &&
-        reqNum(data, 'verifiedActivePages', 0, 150) &&
+        reqNum(data, 'verifiedActivePages', 0, 100000) &&
         reqNum(data, 'monthlySalaryRate', 0, 1000000) &&
         reqNum(data, 'amount', 0, 1000000) &&
         data.status == 'credited' &&
@@ -417,8 +394,8 @@ service cloud.firestore {
         reqStr(data, 'referredCode', 3, 32) &&
         reqStr(data, 'referredName', 1, 120) &&
         (!('referredPlanPages' in data) || data.referredPlanPages in [0, 50, 100, 150]) &&
-        (!('activePagesCount' in data) || reqNum(data, 'activePagesCount', 0, 150)) &&
-        (!('inactivePagesCount' in data) || reqNum(data, 'inactivePagesCount', 0, 150)) &&
+        (!('activePagesCount' in data) || reqNum(data, 'activePagesCount', 0, 100000)) &&
+        (!('inactivePagesCount' in data) || reqNum(data, 'inactivePagesCount', 0, 100000)) &&
         (!('trainingVerified' in data) || data.trainingVerified is bool) &&
         data.status in ['pending', 'active', 'inactive', 'flagged'] &&
         (!('lastWeekCommission' in data) || reqNum(data, 'lastWeekCommission', 0, 1000000)) &&
@@ -442,7 +419,7 @@ service cloud.firestore {
         reqStr(data, 'verificationId', 1, 128) &&
         reqStr(data, 'weekKey', 4, 32) &&
         data.planPages in [50, 100, 150] &&
-        reqNum(data, 'verifiedActivePages', 0, 150) &&
+        reqNum(data, 'verifiedActivePages', 0, 100000) &&
         reqNum(data, 'weeklyCommissionRate', 0, 1000000) &&
         reqNum(data, 'amount', 0, 1000000) &&
         data.status == 'credited' &&
@@ -612,7 +589,7 @@ service cloud.firestore {
 
     match /admin_settings/{settingId} {
       allow get: if isValidId(settingId) && isSignedIn() && settingId == 'global';
-      allow create, update: if isValidId(settingId) && settingId == 'global' && isValidAdminSettings(incoming()) && isAdmin() && incoming().updatedAt == request.time;
+      allow create, update: if isValidId(settingId) && settingId == 'global' && isAdmin() && incoming().updatedAt == request.time && isValidAdminSettings(incoming());
       allow delete: if false;
     }
 
@@ -620,23 +597,24 @@ service cloud.firestore {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create: if isValidId(uid) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidUser(incoming()) &&
         incoming().uid == uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
           (
             isOwner(uid) &&
             incoming().role == 'user' &&
             incoming().trainingVerified == false &&
             incoming().trainingStatus == 'not_purchased' &&
+            (!('activePlanPages' in incoming()) || incoming().activePlanPages == 0) &&
             incoming().accountStatus == 'active'
-          )
+          ) ||
+          isAdmin()
         );
       allow update: if isValidId(uid) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidUser(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
@@ -657,9 +635,17 @@ service cloud.firestore {
                 incoming().trainingStatus == 'pending' &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['trainingStatus', 'updatedAt'])
               ) ||
-              // Action 3: Link newly purchased work plan after training verified
+              // Action 3: Link newly activated work plan (either after verification or atomic ₹0 free plan)
               (
-                existing().trainingVerified == true &&
+                (
+                  existing().trainingVerified == true ||
+                  (
+                    reqStr(incoming(), 'activePlanPurchaseId', 1, 128) &&
+                    getAfter(/databases/$(database)/documents/plan_purchases/$(incoming().activePlanPurchaseId)).data.userId == request.auth.uid &&
+                    getAfter(/databases/$(database)/documents/plan_purchases/$(incoming().activePlanPurchaseId)).data.planPrice == 0 &&
+                    getAfter(/databases/$(database)/documents/plan_purchases/$(incoming().activePlanPurchaseId)).data.paymentStatus == 'approved'
+                  )
+                ) &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['activePlanPages', 'activePlanPurchaseId', 'updatedAt'])
               ) ||
               // Action 4: Atomically claim a random name from assigned_name_pool once upon purchase
@@ -674,26 +660,26 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if false;
+      allow delete: if isValidId(uid) && isVerified() && isAdmin() && uid != request.auth.uid;
     }
 
     match /referral_codes/{code} {
       allow get: if isValidId(code) && isSignedIn();
+      allow list: if isBootstrapAdmin();
       allow create: if isValidId(code) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidReferralCode(incoming()) &&
         incoming().code == code &&
         incoming().ownerUid == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        !exists(/databases/$(database)/documents/referral_codes/$(code));
-      allow update, delete: if isValidId(code) && isAdmin();
+        incoming().createdAt == request.time;
+      allow update, delete: if isValidId(code) && isVerified() && isAdmin();
     }
 
     match /training_purchases/{purchaseId} {
       allow get: if isValidId(purchaseId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(purchaseId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidTrainingPurchase(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'pending' &&
@@ -706,14 +692,14 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         isAdmin();
-      allow delete: if false;
+      allow delete: if isValidId(purchaseId) && isVerified() && isAdmin();
     }
 
     match /plan_purchases/{purchaseId} {
       allow get: if isValidId(purchaseId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(purchaseId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidPlanPurchase(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().workStarted == false &&
@@ -725,7 +711,7 @@ service cloud.firestore {
           (incoming().planPrice == 0 && incoming().paymentStatus == 'approved')
         );
       allow update: if isValidId(purchaseId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidPlanPurchase(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().planPages == existing().planPages &&
@@ -736,30 +722,30 @@ service cloud.firestore {
           (
             existing().userId == request.auth.uid &&
             (
-              // Action 1: Increment submitted pages count during page upload
+              // Action 1: Increment submitted links count (up to 300 Facebook Pages + 300 Facebook IDs = 600)
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['submittedPagesCount', 'updatedAt']) &&
                 incoming().submittedPagesCount >= existing().submittedPagesCount &&
-                incoming().submittedPagesCount <= existing().planPages
+                incoming().submittedPagesCount <= 600
               ) ||
-              // Action 2: Start Work strictly after ALL plan pages are uploaded and payment is approved
+              // Action 2: Start Work after payment is approved and at least 1 page link is uploaded
               (
                 existing().paymentStatus == 'approved' &&
-                existing().submittedPagesCount >= existing().planPages &&
+                existing().submittedPagesCount >= 1 &&
                 incoming().workStarted == true &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['workStarted', 'workStartedAt', 'currentWeekKey', 'updatedAt'])
               )
             )
           )
         );
-      allow delete: if false;
+      allow delete: if isValidId(purchaseId) && isVerified() && isAdmin();
     }
 
     match /global_facebook_pages/{canonicalKey} {
       allow get: if isValidId(canonicalKey) && isSignedIn();
       allow list: if isBootstrapAdmin();
       allow create: if isValidId(canonicalKey) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidGlobalFacebookPage(incoming()) &&
         incoming().canonicalKey == canonicalKey &&
         incoming().ownerUserId == request.auth.uid &&
@@ -773,10 +759,11 @@ service cloud.firestore {
       allow get: if isValidId(pageId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(pageId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidFacebookPage(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'Pending Approval' &&
+        (!('commissionCredited' in incoming()) || incoming().commissionCredited == false) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         existsAfter(/databases/$(database)/documents/global_facebook_pages/$(incoming().canonicalKey));
@@ -811,7 +798,7 @@ service cloud.firestore {
       allow get: if isValidId(submissionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(submissionId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidDailySubmission(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status in ['Task Submitted', 'Pending Verification'] &&
@@ -824,14 +811,14 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         isAdmin();
-      allow delete: if false;
+      allow delete: if isValidId(submissionId) && isVerified() && isAdmin();
     }
 
     match /weekly_verifications/{verificationId} {
       allow get: if isValidId(verificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(verificationId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidWeeklyVerification(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
@@ -852,7 +839,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         isAdmin();
-      allow delete: if false;
+      allow delete: if isValidId(verificationId) && isVerified() && isAdmin();
     }
 
     match /weekly_salaries/{salaryId} {
@@ -862,7 +849,8 @@ service cloud.firestore {
         isValidWeeklySalary(incoming()) &&
         isAdmin() &&
         incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(salaryId) && isVerified() && isAdmin();
     }
 
     match /affiliate_referrals/{referralId} {
@@ -871,22 +859,22 @@ service cloud.firestore {
       allow list: if isBootstrapAdmin() ||
         (isSignedIn() && (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid));
       allow create: if isValidId(referralId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidAffiliateReferral(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
           (
             incoming().referredUid == request.auth.uid &&
             incoming().referrerUid != request.auth.uid &&
             incoming().status == 'pending' &&
             incoming().totalCommissionEarned == 0 &&
             incoming().lastWeekCommission == 0
-          )
+          ) ||
+          isAdmin()
         );
       allow update: if isValidId(referralId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidAffiliateReferral(incoming()) &&
         incoming().referrerUid == existing().referrerUid &&
         incoming().referredUid == existing().referredUid &&
@@ -903,7 +891,7 @@ service cloud.firestore {
             incoming().status == 'active'
           )
         );
-      allow delete: if false;
+      allow delete: if isValidId(referralId) && isVerified() && isAdmin();
     }
 
     match /weekly_commissions/{commissionId} {
@@ -913,19 +901,19 @@ service cloud.firestore {
         isValidWeeklyCommission(incoming()) &&
         isAdmin() &&
         incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(commissionId) && isVerified() && isAdmin();
     }
 
     match /wallets/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(uid) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidWallet(incoming()) &&
         incoming().userId == uid &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
           (
             isOwner(uid) &&
             incoming().availableBalance == 0 &&
@@ -936,10 +924,11 @@ service cloud.firestore {
             incoming().currentWeekEarnings == 0 &&
             incoming().totalWithdrawn == 0 &&
             incoming().lifetimeEarnings == 0
-          )
+          ) ||
+          isAdmin()
         );
       allow update: if isValidId(uid) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidWallet(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().updatedAt == request.time &&
@@ -954,14 +943,14 @@ service cloud.firestore {
             math.abs((incoming().availableBalance + incoming().reservedBalance) - (existing().availableBalance + existing().reservedBalance)) < 0.01
           )
         );
-      allow delete: if false;
+      allow delete: if isValidId(uid) && isVerified() && isAdmin() && uid != request.auth.uid;
     }
 
     match /wallet_transactions/{txnId} {
       allow get: if isValidId(txnId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(txnId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidWalletTransaction(incoming()) &&
         incoming().createdAt == request.time &&
         (
@@ -978,32 +967,32 @@ service cloud.firestore {
         isAdmin() &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt;
-      allow delete: if false;
+      allow delete: if isValidId(txnId) && isVerified() && isAdmin();
     }
 
     match /payment_methods/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isBootstrapAdmin();
       allow create: if isValidId(uid) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidPaymentMethod(incoming()) &&
         incoming().userId == uid &&
         incoming().updatedAt == request.time &&
         (isOwner(uid) || isAdmin());
       allow update: if isValidId(uid) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidPaymentMethod(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().updatedAt == request.time &&
         (isOwner(uid) || isAdmin());
-      allow delete: if false;
+      allow delete: if isValidId(uid) && isVerified() && isAdmin();
     }
 
     match /withdrawal_requests/{withdrawalId} {
       allow get: if isValidId(withdrawalId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(withdrawalId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidWithdrawalRequest(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'Pending' &&
@@ -1016,19 +1005,19 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         isAdmin();
-      allow delete: if false;
+      allow delete: if isValidId(withdrawalId) && isVerified() && isAdmin();
     }
 
     match /notifications/{notifId} {
       allow get: if isValidId(notifId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(notifId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidNotification(incoming()) &&
         incoming().createdAt == request.time &&
-        (isAdmin() || (incoming().userId == request.auth.uid && incoming().read == false));
+        ((incoming().userId == request.auth.uid && incoming().read == false) || isAdmin());
       allow update: if isValidId(notifId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidNotification(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
@@ -1036,14 +1025,14 @@ service cloud.firestore {
           isAdmin() ||
           (existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
         );
-      allow delete: if false;
+      allow delete: if isValidId(notifId) && isVerified() && isAdmin();
     }
 
     match /support_tickets/{ticketId} {
       allow get: if isValidId(ticketId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(ticketId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidSupportTicket(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'Open' &&
@@ -1056,7 +1045,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         isAdmin();
-      allow delete: if false;
+      allow delete: if isValidId(ticketId) && isVerified() && isAdmin();
     }
 
     match /admin_activity_logs/{logId} {
@@ -1078,7 +1067,8 @@ service cloud.firestore {
         isAdmin() &&
         incoming().changedBy == request.auth.uid &&
         incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(recordId) && isVerified() && isAdmin();
     }
 
     match /assigned_name_pool/{nameId} {
@@ -1100,7 +1090,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(nameId) &&
-        isVerified() &&
+        isSignedIn() &&
         isValidAssignedNamePoolItem(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&

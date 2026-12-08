@@ -4,12 +4,15 @@ import { useApp } from '../../context/AppContext';
 import {
   formatINR,
   formatTimestamp,
+  getAffiliateCommissionPercent,
+  getPerApprovedPageCommission,
+  getPerLinkAmount,
   getReferralShareUrl,
 } from '../../lib/utils';
 import { EmptyState, StatusText } from '../CommonUI';
 
 export function AffiliateProgramView({ focusReferrals = false }: { focusReferrals?: boolean }) {
-  const { userProfile, settings, myReferrals, myCommissions, pushToast } = useApp();
+  const { userProfile, wallet, settings, myReferrals, myCommissions, pushToast } = useApp();
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -25,23 +28,50 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
   if (!userProfile) return null;
 
   const referralLink = getReferralShareUrl(userProfile.referralCode);
+  const perLinkRate = getPerLinkAmount(settings);
+  const affiliatePct = getAffiliateCommissionPercent(settings);
+  const perApprovedPageComm = getPerApprovedPageCommission(settings);
   const totalReferrals = myReferrals.length;
   const activeReferrals = myReferrals.filter((r) => r.status === 'active').length;
   const totalAffiliateEarned = Math.max(
+    wallet?.totalAffiliateIncome || 0,
     myCommissions.reduce((acc, c) => acc + c.amount, 0),
     myReferrals.reduce((acc, r) => acc + (r.totalCommissionEarned || 0), 0),
   );
   const lastWeekEarned = myReferrals.reduce((acc, r) => acc + (r.lastWeekCommission || 0), 0);
 
+  const safeCopyText = async (text: string) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try {
+      document.execCommand('copy');
+    } finally {
+      document.body.removeChild(ta);
+    }
+  };
+
   const copyLink = () => {
-    navigator.clipboard.writeText(referralLink);
+    void safeCopyText(referralLink);
     setCopiedLink(true);
     pushToast('success', 'Referral Link Copied!', 'Share it on WhatsApp or Facebook.');
     window.setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const copyCode = () => {
-    navigator.clipboard.writeText(userProfile.referralCode);
+    void safeCopyText(userProfile.referralCode);
     setCopiedCode(true);
     pushToast('success', 'Referral Code Copied!', userProfile.referralCode);
     window.setTimeout(() => setCopiedCode(false), 2000);
@@ -65,8 +95,8 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
           </h1>
           <p className="text-xs sm:text-sm text-white/90 max-w-2xl">
             {focusReferrals
-              ? 'Yahan dekhein aapke neeche kon-kon se users jude hain aur har user se aapko kitna affiliate earning hua hai.'
-              : 'Apna referral link share karein aur har active user se ₹200 se ₹750 weekly direct affiliate commission kamayein.'}
+              ? 'Yahan dekhein aapke neeche kon-kon se users jude hain aur unke jitne pages approve hue hain uske hisaab se aapko kitna affiliate commission mila hai.'
+              : `Apna referral link share karein — aapke referred user ke jitne pages Admin approve karega, har approved page par aapko ${affiliatePct}% (${formatINR(perApprovedPageComm)} / approved page) direct affiliate commission milega.`}
           </p>
         </div>
         <div className="shrink-0 bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-5 py-3 text-right">
@@ -104,7 +134,7 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
             {formatINR(totalAffiliateEarned)}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {myCommissions.length} weekly credit(s) in Wallet
+            {myCommissions.length} commission credit(s) in Wallet
           </div>
         </div>
       </div>
@@ -176,38 +206,40 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Weekly Affiliate Commission Rates
+                Per Approved Page Affiliate Commission
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Direct earning per active referred user based on their 50 / 100 / 150 Page plan.
+                Aapke referred user ke jitne pages Admin approve karega, usi hisaab se har approved
+                page par direct commission Wallet me credit hoga.
               </p>
             </div>
             <IndianRupee className="w-5 h-5 text-pink-600" />
           </div>
-          <div className="grid sm:grid-cols-3 gap-4">
-            {[
-              { pages: 50, rate: settings.plan50WeeklyCommission, grad: 'from-blue-600 to-sky-500' },
-              { pages: 100, rate: settings.plan100WeeklyCommission, grad: 'from-fuchsia-600 to-pink-500' },
-              { pages: 150, rate: settings.plan150WeeklyCommission, grad: 'from-rose-600 to-red-500' },
-            ].map((row) => (
-              <div
-                key={row.pages}
-                className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50/50"
-              >
-                <div className={`bg-gradient-to-r ${row.grad} px-4 py-2.5 text-white text-xs font-extrabold`}>
-                  {row.pages} Page Plan Referral
+          <div className="rounded-2xl border border-fuchsia-200 overflow-hidden bg-gradient-to-r from-blue-50/50 via-fuchsia-50/50 to-rose-50/50">
+            <div className="bg-gradient-to-r from-violet-600 via-fuchsia-600 to-rose-500 px-5 py-2.5 text-white text-xs font-extrabold">
+              Direct Per-Page Approval Commission Rate
+            </div>
+            <div className="p-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="text-3xl font-extrabold font-mono tabular-nums text-slate-900">
+                  {affiliatePct}%
+                  <span className="text-xs font-sans font-medium text-slate-500">
+                    {' '}
+                    per approved page
+                  </span>
                 </div>
-                <div className="p-4">
-                  <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900">
-                    {formatINR(row.rate)}
-                    <span className="text-xs font-sans font-medium text-slate-500"> / week</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    {formatINR(row.rate / row.pages)} per verified active page
-                  </div>
+                <div className="text-xs text-slate-600 mt-1">
+                  {affiliatePct}% of {formatINR(perLinkRate)} per-link rate ={' '}
+                  <span className="font-mono font-bold text-emerald-700">
+                    {formatINR(perApprovedPageComm)}
+                  </span>{' '}
+                  credited automatically on every approved page
                 </div>
               </div>
-            ))}
+              <div className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+                {formatINR(perApprovedPageComm)} / approved page
+              </div>
+            </div>
           </div>
         </div>
       ) : null}
@@ -310,7 +342,8 @@ export function AffiliateProgramView({ focusReferrals = false }: { focusReferral
                       {c.referredName || c.referredUid}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums">
-                      {c.verifiedActivePages} / {c.planPages}
+                      {c.verifiedActivePages}{' '}
+                      {c.verifiedActivePages === 1 ? 'Approved Page' : 'Approved Pages'}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-emerald-700">
                       +{formatINR(c.amount)}

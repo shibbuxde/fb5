@@ -1,14 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Building2,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
+  ExternalLink,
   Flame,
+  FolderOpen,
+  Headphones,
   Mail,
   QrCode,
   Save,
   Search,
+  Send,
+  Smartphone,
   Upload,
   Users,
   Wallet,
@@ -19,27 +25,40 @@ import {
   adminAdjustUserWallet,
   adminProcessWithdrawal,
   adminReplySupportTicket,
+  adminSavePlanCardSettings,
   adminSaveSettings,
+  adminSaveTelegramContacts,
   adminUpdateReferralStatus,
 } from '../../lib/firestoreService';
 import {
   compressImageToDataUrl,
+  DEFAULT_PLAN_CARD_CONFIG,
+  DEFAULT_TELEGRAM_CARDS_CONFIG,
   DEFAULT_TRAINING_BANNER,
   formatINR,
+  formatTelegramHandle,
   formatTimestamp,
+  getAffiliateCommissionPercent,
+  getPerApprovedPageCommission,
   getPerLinkAmount,
+  getTelegramUrl,
+  normalizeTelegramUsername,
   round2,
+  sanitizePlanCardConfig,
+  sanitizeTelegramCardsConfig,
 } from '../../lib/utils';
-import type { AdminSettings, WalletTransactionType, WithdrawalStatus } from '../../types';
+import type {
+  AdminSettings,
+  PlanCardConfig,
+  TelegramCardsConfig,
+  WalletTransactionType,
+  WithdrawalStatus,
+} from '../../types';
 import { DefaultPaymentQrSvg, StatusText } from '../CommonUI';
-import {
-  computeAdminGmailAnalytics,
-  DAILY_ACTIVE_PAGE_THRESHOLD,
-} from './adminAnalytics';
+import { computeAdminGmailAnalytics } from './adminAnalytics';
 import {
   AdminTrainingEditorSection,
   AdminTrainingPaymentsSection,
-  AdminWeeklyVerificationTab,
   VioletSubTabBar,
 } from './AdminOperationsTabs';
 import { AdminUserReferralInspector } from './AdminUserReferralInspector';
@@ -84,22 +103,16 @@ export function AdminSalaryAffiliateTab({
     setSubTab('inspector');
   };
 
-  const [sal50, setSal50] = useState(String(settings.plan50MonthlySalary));
-  const [sal100, setSal100] = useState(String(settings.plan100MonthlySalary));
-  const [sal150, setSal150] = useState(String(settings.plan150MonthlySalary));
-  const [com50, setCom50] = useState(String(settings.plan50WeeklyCommission));
-  const [com100, setCom100] = useState(String(settings.plan100WeeklyCommission));
-  const [com150, setCom150] = useState(String(settings.plan150WeeklyCommission));
+  const [salSingle, setSalSingle] = useState(String(settings.plan50MonthlySalary));
+  const [affiliatePctInput, setAffiliatePctInput] = useState(
+    String(getAffiliateCommissionPercent(settings)),
+  );
   const [perLinkRateInput, setPerLinkRateInput] = useState(String(getPerLinkAmount(settings)));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setSal50(String(settings.plan50MonthlySalary));
-    setSal100(String(settings.plan100MonthlySalary));
-    setSal150(String(settings.plan150MonthlySalary));
-    setCom50(String(settings.plan50WeeklyCommission));
-    setCom100(String(settings.plan100WeeklyCommission));
-    setCom150(String(settings.plan150WeeklyCommission));
+    setSalSingle(String(settings.plan50MonthlySalary));
+    setAffiliatePctInput(String(getAffiliateCommissionPercent(settings)));
     setPerLinkRateInput(String(getPerLinkAmount(settings)));
   }, [settings]);
 
@@ -152,20 +165,21 @@ export function AdminSalaryAffiliateTab({
     e.preventDefault();
     setSaving(true);
     try {
+      const nextMonthly = Math.max(0, Number(salSingle) || 0);
+      const nextPerLink = Math.max(0, Math.min(10000, round2(Number(perLinkRateInput) || 0)));
+      const nextAffiliatePct = Math.max(0, Math.min(100, round2(Number(affiliatePctInput) || 0)));
       await adminSaveSettings(userProfile, {
         ...settings,
-        plan50MonthlySalary: Math.max(0, Number(sal50) || 0),
-        plan100MonthlySalary: Math.max(0, Number(sal100) || 0),
-        plan150MonthlySalary: Math.max(0, Number(sal150) || 0),
-        plan50WeeklyCommission: Math.max(0, Number(com50) || 0),
-        plan100WeeklyCommission: Math.max(0, Number(com100) || 0),
-        plan150WeeklyCommission: Math.max(0, Number(com150) || 0),
-        perLinkAmount: Math.max(0, Math.min(10000, round2(Number(perLinkRateInput) || 0))),
+        plan50MonthlySalary: nextMonthly,
+        plan100MonthlySalary: nextMonthly,
+        plan150MonthlySalary: nextMonthly,
+        perLinkAmount: nextPerLink,
+        affiliateCommissionPercent: nextAffiliatePct,
       });
       pushToast(
         'success',
         'Rates Saved',
-        'Updated salary & affiliate rates apply to upcoming work cycles.',
+        `Affiliate commission updated to ${nextAffiliatePct}% (${formatINR(round2((nextPerLink * nextAffiliatePct) / 100))}/approved page).`,
       );
     } catch (err) {
       pushToast('error', 'Save Failed', err instanceof Error ? err.message : 'Unable to save.');
@@ -185,11 +199,7 @@ export function AdminSalaryAffiliateTab({
             </h1>
             <p className="text-xs sm:text-sm text-white/90 mt-1">
               Kisi bhi user ko select karein — uski poori work history, kisne usko refer kiya, uske
-              through kon-kon add hua, daily{' '}
-              <span className="font-extrabold underline decoration-white/60">
-                {DAILY_ACTIVE_PAGE_THRESHOLD}+ pages
-              </span>{' '}
-              progress aur complete admin controls ek jagah.
+              through kon-kon add hua, aaj ke links aur complete admin controls ek jagah.
             </p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
@@ -206,7 +216,7 @@ export function AdminSalaryAffiliateTab({
               </div>
             </div>
             <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-3.5 py-2.5">
-              <div className="text-[11px] font-semibold text-white/85">Active Today (50+)</div>
+              <div className="text-[11px] font-semibold text-white/85">Active Today</div>
               <div className="text-lg font-extrabold font-mono tabular-nums text-amber-200">
                 {activeDownlineTodayCount}
               </div>
@@ -337,7 +347,7 @@ export function AdminSalaryAffiliateTab({
                           </div>
                         </div>
                         <div className="bg-white border border-pink-200 rounded-xl px-3 py-1.5 text-center">
-                          <div className="text-[10px] font-bold text-pink-600">Active (50+/day)</div>
+                          <div className="text-[10px] font-bold text-pink-600">Active Today</div>
                           <div className="text-sm font-extrabold font-mono tabular-nums text-pink-600">
                             {row.activeJoinedToday} / {row.totalJoined}
                           </div>
@@ -383,7 +393,7 @@ export function AdminSalaryAffiliateTab({
                             <tr className="bg-violet-50/40 border-b border-violet-100 font-bold text-violet-900">
                               <th className="py-2.5 px-4">Joined Child Gmail</th>
                               <th className="py-2.5 px-4">Plan</th>
-                              <th className="py-2.5 px-4">Today Links (50+ = Active)</th>
+                              <th className="py-2.5 px-4">Today Links</th>
                               <th className="py-2.5 px-4 text-right">Total Links</th>
                               <th className="py-2.5 px-4">Work Status</th>
                               <th className="py-2.5 px-4 text-right">Affiliate Earned</th>
@@ -391,10 +401,6 @@ export function AdminSalaryAffiliateTab({
                           </thead>
                           <tbody className="divide-y divide-violet-50">
                             {row.children.map((child) => {
-                              const pct = Math.min(
-                                100,
-                                Math.round((child.todayLinks / DAILY_ACTIVE_PAGE_THRESHOLD) * 100),
-                              );
                               return (
                                 <tr key={child.uid} className="hover:bg-pink-50/30">
                                   <td className="py-3 px-4">
@@ -414,29 +420,10 @@ export function AdminSalaryAffiliateTab({
                                     </button>
                                   </td>
                                   <td className="py-3 px-4 font-mono font-semibold text-violet-700 whitespace-nowrap">
-                                    {child.planPages ? `${child.planPages} Pages` : 'No Plan'}
+                                    {child.planPages ? 'Active Plan' : 'No Plan'}
                                   </td>
-                                  <td className="py-3 px-4 min-w-[170px]">
-                                    <div className="flex items-center justify-between font-mono tabular-nums text-[11px] mb-1">
-                                      <span
-                                        className={`font-extrabold ${
-                                          child.isActiveToday ? 'text-pink-600' : 'text-slate-700'
-                                        }`}
-                                      >
-                                        {child.todayLinks} / {DAILY_ACTIVE_PAGE_THRESHOLD}
-                                      </span>
-                                      <span className="text-slate-400">{pct}%</span>
-                                    </div>
-                                    <div className="h-2 bg-violet-100 rounded-full overflow-hidden">
-                                      <div
-                                        className={`h-full rounded-full ${
-                                          child.isActiveToday
-                                            ? 'bg-gradient-to-r from-violet-600 to-pink-500'
-                                            : 'bg-violet-400'
-                                        }`}
-                                        style={{ width: `${pct}%` }}
-                                      />
-                                    </div>
+                                  <td className="py-3 px-4 font-mono tabular-nums font-extrabold text-pink-600">
+                                    {child.todayLinks} {child.todayLinks === 1 ? 'link' : 'links'}
                                   </td>
                                   <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-800">
                                     {child.totalLinks}
@@ -445,11 +432,11 @@ export function AdminSalaryAffiliateTab({
                                     {child.isActiveToday ? (
                                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-gradient-to-r from-violet-600 to-pink-600 text-white">
                                         <Flame className="w-3 h-3" />
-                                        Active (50+)
+                                        Active Today
                                       </span>
                                     ) : (
                                       <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-600">
-                                        Below 50 Today
+                                        No Links Today
                                       </span>
                                     )}
                                   </td>
@@ -609,90 +596,65 @@ export function AdminSalaryAffiliateTab({
             </div>
 
             <div className="grid md:grid-cols-2 gap-6">
-              <div className="space-y-2.5">
-                <div className="text-xs font-bold text-violet-800">Monthly Salary (₹ / month)</div>
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      50 Pages
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={sal50}
-                      onChange={(e) => setSal50(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      100 Pages
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={sal100}
-                      onChange={(e) => setSal100(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      150 Pages
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={sal150}
-                      onChange={(e) => setSal150(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                    />
-                  </div>
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-violet-800">
+                  Unlimited Plan Base Monthly Salary (₹ / month)
                 </div>
+                <input
+                  type="number"
+                  min={0}
+                  value={salSingle}
+                  onChange={(e) => setSalSingle(e.target.value)}
+                  className="w-full max-w-xs px-3.5 py-2 text-sm font-mono font-bold border border-violet-200 rounded-xl"
+                />
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <div className="text-xs font-bold text-pink-700">
-                  Weekly Affiliate Commission (₹ / week)
+                  Affiliate Commission (% Per Approved Page)
                 </div>
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      50 Pages
-                    </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[5, 10, 15, 20, 25].map((pctPreset) => (
+                    <button
+                      key={pctPreset}
+                      type="button"
+                      onClick={() => setAffiliatePctInput(String(pctPreset))}
+                      className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg border ${
+                        Number(affiliatePctInput) === pctPreset
+                          ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
+                          : 'bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100'
+                      }`}
+                    >
+                      {pctPreset}%
+                    </button>
+                  ))}
+                  <div className="flex items-center gap-1">
                     <input
                       type="number"
                       min={0}
-                      value={com50}
-                      onChange={(e) => setCom50(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-pink-200 rounded-xl"
+                      max={100}
+                      step="0.5"
+                      value={affiliatePctInput}
+                      onChange={(e) => setAffiliatePctInput(e.target.value)}
+                      className="w-24 px-3 py-1.5 text-sm font-mono font-bold border border-pink-200 rounded-xl"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      100 Pages
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={com100}
-                      onChange={(e) => setCom100(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-pink-200 rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      150 Pages
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={com150}
-                      onChange={(e) => setCom150(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono font-bold border border-pink-200 rounded-xl"
-                    />
+                    <span className="text-xs font-extrabold text-pink-700">%</span>
                   </div>
                 </div>
+                <p className="text-[11px] text-slate-600">
+                  Har approved page par referrer ko{' '}
+                  <span className="font-mono font-bold text-emerald-700">
+                    {formatINR(
+                      round2(
+                        ((Math.max(0, Number(perLinkRateInput) || 0) *
+                          Math.max(0, Math.min(100, Number(affiliatePctInput) || 0))) /
+                          100),
+                      ),
+                    )}
+                  </span>{' '}
+                  ({Math.max(0, Math.min(100, Number(affiliatePctInput) || 0))}% of{' '}
+                  {formatINR(Math.max(0, Number(perLinkRateInput) || 0))}) milega.
+                </p>
               </div>
             </div>
 
@@ -807,7 +769,8 @@ export function AdminSalaryAffiliateTab({
                             {c.referredName || c.referredUid.slice(0, 8)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                            {c.verifiedActivePages}/{c.planPages}
+                            {c.verifiedActivePages}{' '}
+                            {c.verifiedActivePages === 1 ? 'Page' : 'Pages'}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-violet-700">
                             {formatINR(c.amount)}
@@ -826,10 +789,10 @@ export function AdminSalaryAffiliateTab({
   );
 }
 
-// ==================== 2. PAYMENTS, WITHDRAWALS, AUDIT & WALLETS ====================
+// ==================== 2. PAYMENTS, WITHDRAWALS & WALLETS ====================
 export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
   const { userProfile, pushToast } = useApp();
-  const [subTab, setSubTab] = useState<'training' | 'withdrawals' | 'audit' | 'wallets'>('training');
+  const [subTab, setSubTab] = useState<'training' | 'withdrawals' | 'wallets'>('training');
   const [wdFilter, setWdFilter] = useState<'OPEN' | 'PAID' | 'REJECTED' | 'ALL'>('OPEN');
   const [walletSearch, setWalletSearch] = useState('');
   const [showLedger, setShowLedger] = useState(false);
@@ -837,6 +800,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
   const [utrInputs, setUtrInputs] = useState<Record<string, string>>({});
   const [noteInputs] = useState<Record<string, string>>({});
   const [statusSelections, setStatusSelections] = useState<Record<string, WithdrawalStatus>>({});
+  const [processingWdId, setProcessingWdId] = useState<string | null>(null);
 
   // Manual wallet adjustment form
   const [adjUserId, setAdjUserId] = useState('');
@@ -865,11 +829,12 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
   const methodMap = new Map(data.paymentMethods.map((m) => [m.userId, m]));
   const userMap = new Map(data.users.map((u) => [u.uid, u]));
 
-  const pendingTrainingCount = data.trainingPurchases.filter((t) => t.status === 'pending').length;
+  const pendingTrainingCount =
+    data.planPurchases.filter((p) => p.paymentStatus === 'pending').length +
+    data.trainingPurchases.filter((t) => t.status === 'pending').length;
   const openWithdrawalsCount = data.withdrawalRequests.filter(
     (w) => w.status !== 'Paid' && w.status !== 'Rejected',
   ).length;
-  const pendingAuditCount = data.weeklyVerifications.filter((v) => v.status === 'requested').length;
 
   const filteredWithdrawals = data.withdrawalRequests.filter((w) => {
     if (wdFilter === 'OPEN') return w.status !== 'Paid' && w.status !== 'Rejected';
@@ -900,9 +865,26 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
     }
   };
 
-  const copyPayoutInfo = (text: string) => {
-    navigator.clipboard.writeText(text);
-    pushToast('info', 'Copied', text);
+  const copyPayoutInfo = (label: string, text: string) => {
+    const val = text.trim();
+    if (!val) return;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(val).catch(() => {});
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = val;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+    pushToast('info', `${label} Copied`, val);
   };
 
   return (
@@ -914,8 +896,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
               Payments, Withdrawals &amp; Wallets
             </h1>
             <p className="text-xs sm:text-sm text-white/90 mt-1">
-              Approve user UPI payments (UTR), send Bank/UPI withdrawals, run 7th-day audits, and
-              manage creator wallets.
+              Approve user UPI payments (UTR), send Bank/UPI withdrawals, and manage creator wallets.
             </p>
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
@@ -937,9 +918,8 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
 
       <VioletSubTabBar
         tabs={[
-          { id: 'training', label: 'Training Payments (UTR)', count: pendingTrainingCount },
+          { id: 'training', label: 'Plan Payments (UTR)', count: pendingTrainingCount },
           { id: 'withdrawals', label: 'Withdrawals (Bank/UPI)', count: openWithdrawalsCount },
-          { id: 'audit', label: '7th-Day Audit', count: pendingAuditCount },
           { id: 'wallets', label: 'Wallets & Ledger' },
         ]}
         active={subTab}
@@ -988,72 +968,312 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
             ) : (
               filteredWithdrawals.map((w) => {
                 const u = userMap.get(w.userId);
+                const pm = methodMap.get(w.userId);
                 const finalized = w.status === 'Paid' || w.status === 'Rejected';
                 const chosenStatus = statusSelections[w.id] || w.status;
-                const copyText =
-                  w.methodType === 'bank'
-                    ? `${w.accountHolderName} | ${w.bankName} | A/C: ${w.accountNumber} | IFSC: ${w.ifscCode}`
-                    : w.upiId || '';
+
+                const isBank = w.methodType === 'bank';
+                const resolvedUpiId = (w.upiId || pm?.upiId || '').trim();
+                const resolvedUpiHolder = (
+                  w.accountHolderName ||
+                  pm?.upiHolderName ||
+                  w.userName ||
+                  ''
+                ).trim();
+                const resolvedBankHolder = (
+                  w.accountHolderName ||
+                  pm?.bankHolderName ||
+                  w.userName ||
+                  ''
+                ).trim();
+                const resolvedBankName = (w.bankName || pm?.bankName || '').trim();
+                const resolvedAccountNumber = (w.accountNumber || pm?.accountNumber || '').trim();
+                const resolvedIfsc = (w.ifscCode || pm?.ifscCode || '').trim().toUpperCase();
+
+                const copyAllText = isBank
+                  ? `Name: ${resolvedBankHolder} | Bank: ${resolvedBankName} | A/C: ${resolvedAccountNumber} | IFSC: ${resolvedIfsc}`
+                  : resolvedUpiId;
+
+                const exactInrLabel = `₹${w.amount.toLocaleString('en-IN', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`;
+                const formattedAmount = formatINR(w.amount);
 
                 return (
                   <div
                     key={w.id}
-                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-pink-50/30"
+                    className="p-5 space-y-4 hover:bg-pink-50/25 transition-colors"
                   >
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-mono font-extrabold text-violet-800">
-                          {w.requestCode}
-                        </span>
-                        <span className="text-slate-300">·</span>
-                        <span className="font-bold text-slate-900">{w.userName}</span>
-                        {u?.email ? (
-                          <span className="font-mono text-[11px] text-violet-700 bg-violet-50 px-2 py-0.5 rounded-md border border-violet-200">
-                            {u.email}
+                    {/* Header row: user identity + chosen method badge + payout amount */}
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-mono font-extrabold text-violet-800">
+                            {w.requestCode}
                           </span>
-                        ) : null}
-                        <span className="text-slate-300">·</span>
-                        <StatusText status={w.status} />
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-extrabold rounded-md border ${
+                              isBank
+                                ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
+                            }`}
+                          >
+                            {isBank ? (
+                              <Building2 className="w-3 h-3" />
+                            ) : (
+                              <Smartphone className="w-3 h-3" />
+                            )}
+                            {isBank ? 'Bank Transfer Selected' : 'UPI Payout Selected'}
+                          </span>
+                          <StatusText status={w.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-bold text-slate-900">{w.userName}</span>
+                          {w.userCode ? (
+                            <span className="font-mono text-[11px] text-slate-500">
+                              ({w.userCode})
+                            </span>
+                          ) : null}
+                          {u?.email ? (
+                            <span className="font-mono text-[11px] text-violet-700 bg-violet-50 px-2 py-0.5 rounded-md border border-violet-200">
+                              {u.email}
+                            </span>
+                          ) : null}
+                          {u?.phone ? (
+                            <span className="font-mono text-[11px] text-slate-600">
+                              · {u.phone}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Requested {formatTimestamp(w.createdAt)}
+                          {w.utrReference ? ` · UTR: ${w.utrReference}` : ''}
+                          {w.adminNote ? ` · Note: ${w.adminNote}` : ''}
+                        </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                        {w.methodType === 'bank' ? (
-                          <span className="font-mono">
-                            {w.accountHolderName} · {w.bankName} · A/C {w.accountNumber} (
-                            {w.ifscCode})
+                      <div className="sm:text-right shrink-0">
+                        <div className="text-2xl font-extrabold font-mono tabular-nums text-violet-900">
+                          {formattedAmount}
+                        </div>
+                        {formattedAmount !== exactInrLabel ? (
+                          <div className="text-[11px] font-mono font-bold text-emerald-700">
+                            Pay exact: {exactInrLabel}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Structured Chosen Payout Details Card (Easy to Pay & Copy) */}
+                    <div
+                      className={`rounded-2xl border p-4 space-y-3 ${
+                        isBank
+                          ? 'bg-indigo-50/50 border-indigo-200/80'
+                          : 'bg-fuchsia-50/50 border-fuchsia-200/80'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div
+                          className={`text-xs font-extrabold flex items-center gap-1.5 ${
+                            isBank ? 'text-indigo-900' : 'text-fuchsia-900'
+                          }`}
+                        >
+                          {isBank ? (
+                            <Building2 className="w-4 h-4 text-indigo-600" />
+                          ) : (
+                            <Smartphone className="w-4 h-4 text-fuchsia-600" />
+                          )}
+                          <span>
+                            {isBank
+                              ? 'User Bank Account Details (Send Money Here)'
+                              : 'User UPI Payment Details (Send Money Here)'}
                           </span>
-                        ) : (
-                          <span className="font-mono text-pink-700 font-bold">
-                            UPI: {w.upiId} ({w.accountHolderName})
-                          </span>
-                        )}
-                        {copyText ? (
+                        </div>
+                        {copyAllText ? (
                           <button
                             type="button"
-                            onClick={() => copyPayoutInfo(copyText)}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 hover:text-pink-600"
-                            title="Copy payout details"
+                            onClick={() =>
+                              copyPayoutInfo(
+                                isBank ? 'All Bank Details' : 'UPI ID',
+                                copyAllText,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-violet-800 bg-white hover:bg-violet-50 border border-violet-200 rounded-lg shadow-2xs"
                           >
                             <Copy className="w-3 h-3" />
-                            Copy
+                            {isBank ? 'Copy All Bank Details' : 'Copy UPI ID'}
                           </button>
                         ) : null}
                       </div>
 
-                      <div className="text-[11px] text-slate-400">
-                        Requested {formatTimestamp(w.createdAt)}
-                        {w.utrReference ? ` · UTR: ${w.utrReference}` : ''}
-                        {w.adminNote ? ` · Note: ${w.adminNote}` : ''}
-                      </div>
+                      {isBank ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                          <div className="bg-white rounded-xl border border-indigo-100 p-2.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              Account Holder Name
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-slate-900 break-words">
+                                {resolvedBankHolder || '—'}
+                              </span>
+                              {resolvedBankHolder ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    copyPayoutInfo('Account Holder Name', resolvedBankHolder)
+                                  }
+                                  className="p-1 text-indigo-600 hover:bg-indigo-50 rounded-md shrink-0"
+                                  title="Copy Holder Name"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="bg-white rounded-xl border border-indigo-100 p-2.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              Bank Name
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-slate-900 break-words">
+                                {resolvedBankName || '—'}
+                              </span>
+                              {resolvedBankName ? (
+                                <button
+                                  type="button"
+                                  onClick={() => copyPayoutInfo('Bank Name', resolvedBankName)}
+                                  className="p-1 text-indigo-600 hover:bg-indigo-50 rounded-md shrink-0"
+                                  title="Copy Bank Name"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="bg-white rounded-xl border border-indigo-100 p-2.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              Account Number
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <span className="text-xs font-mono font-extrabold text-indigo-950 break-all">
+                                {resolvedAccountNumber || '—'}
+                              </span>
+                              {resolvedAccountNumber ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    copyPayoutInfo('Account Number', resolvedAccountNumber)
+                                  }
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md shrink-0"
+                                  title="Copy Account Number"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  Copy
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="bg-white rounded-xl border border-indigo-100 p-2.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              IFSC Code
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <span className="text-xs font-mono font-extrabold text-indigo-950">
+                                {resolvedIfsc || '—'}
+                              </span>
+                              {resolvedIfsc ? (
+                                <button
+                                  type="button"
+                                  onClick={() => copyPayoutInfo('IFSC Code', resolvedIfsc)}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md shrink-0"
+                                  title="Copy IFSC Code"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  Copy
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="bg-white rounded-xl border border-fuchsia-100 p-3">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              UPI ID
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <span className="text-sm font-mono font-extrabold text-fuchsia-800 break-all">
+                                {resolvedUpiId || '—'}
+                              </span>
+                              {resolvedUpiId ? (
+                                <button
+                                  type="button"
+                                  onClick={() => copyPayoutInfo('UPI ID', resolvedUpiId)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-fuchsia-700 bg-fuchsia-50 hover:bg-fuchsia-100 rounded-lg shrink-0"
+                                  title="Copy UPI ID"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  Copy UPI
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="bg-white rounded-xl border border-fuchsia-100 p-3">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              UPI Account Holder Name
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <span className="text-sm font-extrabold text-slate-900 break-words">
+                                {resolvedUpiHolder || '—'}
+                              </span>
+                              {resolvedUpiHolder ? (
+                                <button
+                                  type="button"
+                                  onClick={() => copyPayoutInfo('Holder Name', resolvedUpiHolder)}
+                                  className="p-1 text-fuchsia-700 hover:bg-fuchsia-50 rounded-md shrink-0"
+                                  title="Copy Holder Name"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Optional secondary saved payout method reference if user has both */}
+                      {isBank && pm?.upiId ? (
+                        <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2 pt-0.5">
+                          <span>Alternate saved UPI:</span>
+                          <span className="font-mono font-semibold text-slate-700">{pm.upiId}</span>
+                        </div>
+                      ) : !isBank && pm?.accountNumber ? (
+                        <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2 pt-0.5">
+                          <span>Alternate saved Bank:</span>
+                          <span className="font-mono font-semibold text-slate-700">
+                            {pm.bankName} · A/C {pm.accountNumber} ({pm.ifscCode})
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
 
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
-                      <div className="text-xl font-extrabold font-mono tabular-nums text-violet-900 sm:mr-2">
-                        {formatINR(w.amount)}
+                    {/* Action Controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="text-[11px] text-slate-500">
+                        {finalized
+                          ? `Finalized status: ${w.status}`
+                          : 'Send payout using the details above, enter UTR/Ref number, then click Mark Paid.'}
                       </div>
 
                       {finalized ? (
-                        <div className="text-xs font-semibold text-slate-500">Completed</div>
+                        <div className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-lg">
+                          {w.status}
+                        </div>
                       ) : (
                         <div className="flex flex-wrap items-center gap-2">
                           <input
@@ -1063,63 +1283,99 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                               setUtrInputs((prev) => ({ ...prev, [w.id]: e.target.value }))
                             }
                             placeholder="Bank / UPI UTR"
-                            className="px-2.5 py-1.5 text-xs font-mono bg-white border border-violet-200 rounded-lg w-36"
+                            className="px-2.5 py-1.5 text-xs font-mono bg-white border border-violet-200 rounded-lg w-40"
                           />
                           <button
                             type="button"
+                            disabled={processingWdId === w.id}
                             onClick={async () => {
-                              await adminProcessWithdrawal(
-                                userProfile,
-                                w,
-                                'Paid',
-                                utrInputs[w.id] ?? w.utrReference ?? '',
-                                noteInputs[w.id] ?? w.adminNote ?? 'Paid via Bank/UPI',
-                              );
-                              pushToast('success', 'Marked Paid', `${w.requestCode} completed.`);
+                              setProcessingWdId(w.id);
+                              try {
+                                await adminProcessWithdrawal(
+                                  userProfile,
+                                  w,
+                                  'Paid',
+                                  utrInputs[w.id] ?? w.utrReference ?? '',
+                                  noteInputs[w.id] ?? w.adminNote ?? 'Paid via Bank/UPI',
+                                );
+                                pushToast('success', 'Marked Paid', `${w.requestCode} completed.`);
+                              } catch (err) {
+                                pushToast(
+                                  'error',
+                                  'Payout Update Failed',
+                                  err instanceof Error ? err.message : 'Unable to mark paid.',
+                                );
+                              } finally {
+                                setProcessingWdId(null);
+                              }
                             }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
                           >
                             <Check className="w-3.5 h-3.5" />
-                            Mark Paid
+                            {processingWdId === w.id ? 'Processing...' : 'Mark Paid'}
                           </button>
                           <button
                             type="button"
+                            disabled={processingWdId === w.id}
                             onClick={async () => {
-                              await adminProcessWithdrawal(
-                                userProfile,
-                                w,
-                                'Rejected',
-                                utrInputs[w.id] ?? w.utrReference ?? '',
-                                noteInputs[w.id] ??
-                                  w.adminNote ??
-                                  'Rejected — refunded to wallet',
-                              );
-                              pushToast(
-                                'info',
-                                'Withdrawal Rejected',
-                                `${formatINR(w.amount)} refunded to wallet.`,
-                              );
+                              setProcessingWdId(w.id);
+                              try {
+                                await adminProcessWithdrawal(
+                                  userProfile,
+                                  w,
+                                  'Rejected',
+                                  utrInputs[w.id] ?? w.utrReference ?? '',
+                                  noteInputs[w.id] ??
+                                    w.adminNote ??
+                                    'Rejected — refunded to wallet',
+                                );
+                                pushToast(
+                                  'info',
+                                  'Withdrawal Rejected',
+                                  `${formatINR(w.amount)} refunded to wallet.`,
+                                );
+                              } catch (err) {
+                                pushToast(
+                                  'error',
+                                  'Reject Failed',
+                                  err instanceof Error ? err.message : 'Unable to reject withdrawal.',
+                                );
+                              } finally {
+                                setProcessingWdId(null);
+                              }
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 disabled:opacity-50 rounded-lg whitespace-nowrap"
                           >
                             <X className="w-3.5 h-3.5" />
                             Reject
                           </button>
                           <select
                             value={chosenStatus}
+                            disabled={processingWdId === w.id}
                             onChange={async (e) => {
                               const nextSt = e.target.value as WithdrawalStatus;
                               setStatusSelections((prev) => ({ ...prev, [w.id]: nextSt }));
-                              await adminProcessWithdrawal(
-                                userProfile,
-                                w,
-                                nextSt,
-                                utrInputs[w.id] ?? w.utrReference ?? '',
-                                noteInputs[w.id] ?? w.adminNote ?? '',
-                              );
-                              pushToast('success', `Status → ${nextSt}`, `${w.requestCode} updated.`);
+                              setProcessingWdId(w.id);
+                              try {
+                                await adminProcessWithdrawal(
+                                  userProfile,
+                                  w,
+                                  nextSt,
+                                  utrInputs[w.id] ?? w.utrReference ?? '',
+                                  noteInputs[w.id] ?? w.adminNote ?? '',
+                                );
+                                pushToast('success', `Status → ${nextSt}`, `${w.requestCode} updated.`);
+                              } catch (err) {
+                                pushToast(
+                                  'error',
+                                  'Status Update Failed',
+                                  err instanceof Error ? err.message : 'Unable to update status.',
+                                );
+                              } finally {
+                                setProcessingWdId(null);
+                              }
                             }}
-                            className="px-2 py-1.5 text-xs bg-white border border-violet-200 rounded-lg text-slate-700"
+                            className="px-2 py-1.5 text-xs bg-white border border-violet-200 rounded-lg text-slate-700 disabled:opacity-50"
                             title="Change workflow stage"
                           >
                             {WITHDRAWAL_STATUSES.map((st) => (
@@ -1139,10 +1395,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
         </div>
       ) : null}
 
-      {/* Sub-tab 3: 7th-Day Audit */}
-      {subTab === 'audit' ? <AdminWeeklyVerificationTab data={data} /> : null}
-
-      {/* Sub-tab 4: User Wallets, Manual Adjustment & Ledger */}
+      {/* Sub-tab 3: User Wallets, Manual Adjustment & Ledger */}
       {subTab === 'wallets' ? (
         <div className="space-y-6">
           <div className="grid lg:grid-cols-12 gap-6 items-start">
@@ -1300,7 +1553,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                   Wallet Transaction Ledger ({filteredTransactions.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Full audit trail of salary credits, affiliate commissions, and withdrawals.
+                  Complete history of link earnings, affiliate commissions, and withdrawals.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1403,11 +1656,366 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
 }
 
 // ==================== 3. SETTINGS, UPI QR CODE, TRAINING VIDEOS & SUPPORT ====================
+function AdminTelegramContactsCard() {
+  const { userProfile, settings, pushToast } = useApp();
+  const [workMaterialTg, setWorkMaterialTg] = useState(settings.workMaterialTelegram || '');
+  const [customerSupportTg, setCustomerSupportTg] = useState(
+    settings.customerSupportTelegram || '',
+  );
+  const [cardsDraft, setCardsDraft] = useState<TelegramCardsConfig>(() =>
+    sanitizeTelegramCardsConfig(settings.telegramCardsConfig),
+  );
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setWorkMaterialTg(settings.workMaterialTelegram || '');
+    setCustomerSupportTg(settings.customerSupportTelegram || '');
+    setCardsDraft(sanitizeTelegramCardsConfig(settings.telegramCardsConfig));
+  }, [
+    settings.workMaterialTelegram,
+    settings.customerSupportTelegram,
+    settings.telegramCardsConfig,
+  ]);
+
+  if (!userProfile) return null;
+
+  const cleanWorkHandle = formatTelegramHandle(workMaterialTg);
+  const cleanWorkUrl = getTelegramUrl(workMaterialTg);
+  const cleanSupportHandle = formatTelegramHandle(customerSupportTg);
+  const cleanSupportUrl = getTelegramUrl(customerSupportTg);
+
+  const setCardField = <K extends keyof TelegramCardsConfig>(key: K, val: string) => {
+    setCardsDraft((prev) => ({ ...prev, [key]: val }));
+  };
+
+  const handleResetDefaults = () => {
+    setCardsDraft({ ...DEFAULT_TELEGRAM_CARDS_CONFIG });
+    pushToast('info', 'Defaults Restored', 'Click Save Changes to publish default box texts.');
+  };
+
+  const handleSaveTelegram = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const normalizedWork = normalizeTelegramUsername(workMaterialTg);
+      const normalizedSupport = normalizeTelegramUsername(customerSupportTg);
+      const cleanedCards = sanitizeTelegramCardsConfig(cardsDraft);
+      await adminSaveTelegramContacts(
+        userProfile,
+        normalizedWork,
+        normalizedSupport,
+        settings,
+        cleanedCards,
+      );
+      setWorkMaterialTg(normalizedWork);
+      setCustomerSupportTg(normalizedSupport);
+      setCardsDraft(cleanedCards);
+      pushToast(
+        'success',
+        'Telegram Boxes Updated',
+        'All Work Material & Customer Support box texts and usernames are live immediately.',
+      );
+    } catch (err) {
+      pushToast('error', 'Save Failed', err instanceof Error ? err.message : 'Unable to save.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSaveTelegram}
+      className="bg-white border-2 border-sky-200 rounded-2xl overflow-hidden shadow-xs"
+    >
+      <div className="px-5 py-4 bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+            <Send className="w-4 h-4 text-white" />
+          </div>
+          <div>
+            <h2 className="text-sm sm:text-base font-extrabold tracking-tight">
+              Work Material &amp; Customer Support Boxes (Telegram)
+            </h2>
+            <p className="text-xs text-white/90">
+              Customize Telegram usernames AND every text (label, title, description, button &amp;
+              empty message) shown inside both user boxes.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleResetDefaults}
+            className="px-3 py-2 text-xs font-bold text-white/95 bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl whitespace-nowrap"
+          >
+            Reset Texts
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-sky-900 bg-white hover:bg-sky-50 disabled:opacity-50 rounded-xl shadow-xs whitespace-nowrap"
+          >
+            <Save className="w-3.5 h-3.5 text-sky-600" />
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+        </div>
+      </div>
+
+      <div className="p-5 grid md:grid-cols-2 gap-5">
+        {/* Box 1: Work Material Customization */}
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+          <div className="flex items-center gap-2 pb-1 border-b border-indigo-200/70">
+            <FolderOpen className="w-4 h-4 text-indigo-600" />
+            <span className="text-xs font-extrabold text-indigo-950">
+              Box 1 — Work Material Settings &amp; Texts
+            </span>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+              Telegram Username
+            </label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-indigo-500">
+                @
+              </span>
+              <input
+                type="text"
+                value={workMaterialTg}
+                onChange={(e) => setWorkMaterialTg(e.target.value)}
+                placeholder="your_work_material_channel (or t.me/...)"
+                className="w-full pl-7 pr-3 py-2 text-xs font-mono font-semibold bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] mt-1.5">
+              {cleanWorkUrl ? (
+                <>
+                  <span className="font-mono font-bold text-emerald-700">
+                    Live: {cleanWorkHandle}
+                  </span>
+                  <a
+                    href={cleanWorkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-bold text-sky-700 hover:underline"
+                  >
+                    <span>{cleanWorkUrl}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </>
+              ) : (
+                <span className="text-slate-500">
+                  Paste username (with or without @) or full t.me link.
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+                Top Label (Eyebrow)
+              </label>
+              <input
+                type="text"
+                maxLength={100}
+                value={cardsDraft.workMaterialLabel}
+                onChange={(e) => setCardField('workMaterialLabel', e.target.value)}
+                placeholder="Telegram · Work Material"
+                className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+                Box Heading (Title)
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={cardsDraft.workMaterialTitle}
+                onChange={(e) => setCardField('workMaterialTitle', e.target.value)}
+                placeholder="Work Material"
+                className="w-full px-3 py-2 text-xs font-semibold bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+              Description Text
+            </label>
+            <textarea
+              rows={2}
+              maxLength={600}
+              value={cardsDraft.workMaterialDescription}
+              onChange={(e) => setCardField('workMaterialDescription', e.target.value)}
+              placeholder="Get daily work material, videos, and guidelines directly on Telegram."
+              className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+                Button Text
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={cardsDraft.workMaterialButtonText}
+                onChange={(e) => setCardField('workMaterialButtonText', e.target.value)}
+                placeholder="Open Work Material"
+                className="w-full px-3 py-2 text-xs font-semibold bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+                Message When Username Empty
+              </label>
+              <input
+                type="text"
+                maxLength={300}
+                value={cardsDraft.workMaterialEmptyText}
+                onChange={(e) => setCardField('workMaterialEmptyText', e.target.value)}
+                placeholder="Work Material Telegram username will be updated by Admin shortly."
+                className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Box 2: Customer Support Customization */}
+        <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 space-y-3">
+          <div className="flex items-center gap-2 pb-1 border-b border-sky-200/70">
+            <Headphones className="w-4 h-4 text-sky-600" />
+            <span className="text-xs font-extrabold text-sky-950">
+              Box 2 — Customer Support Settings &amp; Texts
+            </span>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-sky-900 mb-1">
+              Telegram Username
+            </label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-sky-500">
+                @
+              </span>
+              <input
+                type="text"
+                value={customerSupportTg}
+                onChange={(e) => setCustomerSupportTg(e.target.value)}
+                placeholder="your_support_username (or t.me/...)"
+                className="w-full pl-7 pr-3 py-2 text-xs font-mono font-semibold bg-white border border-sky-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] mt-1.5">
+              {cleanSupportUrl ? (
+                <>
+                  <span className="font-mono font-bold text-emerald-700">
+                    Live: {cleanSupportHandle}
+                  </span>
+                  <a
+                    href={cleanSupportUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-bold text-sky-700 hover:underline"
+                  >
+                    <span>{cleanSupportUrl}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </>
+              ) : (
+                <span className="text-slate-500">
+                  Paste username (with or without @) or full t.me link.
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-sky-900 mb-1">
+                Top Label (Eyebrow)
+              </label>
+              <input
+                type="text"
+                maxLength={100}
+                value={cardsDraft.customerSupportLabel}
+                onChange={(e) => setCardField('customerSupportLabel', e.target.value)}
+                placeholder="Telegram · Customer Support"
+                className="w-full px-3 py-2 text-xs bg-white border border-sky-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-sky-900 mb-1">
+                Box Heading (Title)
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={cardsDraft.customerSupportTitle}
+                onChange={(e) => setCardField('customerSupportTitle', e.target.value)}
+                placeholder="Customer Support"
+                className="w-full px-3 py-2 text-xs font-semibold bg-white border border-sky-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-sky-900 mb-1">
+              Description Text
+            </label>
+            <textarea
+              rows={2}
+              maxLength={600}
+              value={cardsDraft.customerSupportDescription}
+              onChange={(e) => setCardField('customerSupportDescription', e.target.value)}
+              placeholder="Need fast help with link approvals, rejected links, or withdrawals? Message us on Telegram."
+              className="w-full px-3 py-2 text-xs bg-white border border-sky-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-sky-900 mb-1">
+                Button Text
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={cardsDraft.customerSupportButtonText}
+                onChange={(e) => setCardField('customerSupportButtonText', e.target.value)}
+                placeholder="Contact Support"
+                className="w-full px-3 py-2 text-xs font-semibold bg-white border border-sky-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-sky-900 mb-1">
+                Message When Username Empty
+              </label>
+              <input
+                type="text"
+                maxLength={300}
+                value={cardsDraft.customerSupportEmptyText}
+                onChange={(e) => setCardField('customerSupportEmptyText', e.target.value)}
+                placeholder="Customer Support Telegram username will be updated by Admin shortly."
+                className="w-full px-3 py-2 text-xs bg-white border border-sky-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+}
+
 export function AdminSettingsTab({ data }: { data: AdminDataset }) {
   const { userProfile, settings, pushToast } = useApp();
-  const [subTab, setSubTab] = useState<'qr' | 'videos' | 'pricing' | 'support'>('qr');
+  const [subTab, setSubTab] = useState<'qr' | 'videos' | 'pricing' | 'telegram' | 'support'>('qr');
   const [draft, setDraft] = useState<AdminSettings>(settings);
   const [saving, setSaving] = useState(false);
+  const [savingPlanBox, setSavingPlanBox] = useState(false);
 
   useEffect(() => {
     setDraft(settings);
@@ -1416,6 +2024,50 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
   if (!userProfile) return null;
 
   const openTicketsCount = data.supportTickets.filter((t) => t.status === 'Open').length;
+  const planCardDraft: PlanCardConfig = {
+    ...DEFAULT_PLAN_CARD_CONFIG,
+    ...(draft.planCardConfig || {}),
+  };
+
+  const updatePlanCardField = (key: keyof PlanCardConfig, value: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      planCardConfig: {
+        ...DEFAULT_PLAN_CARD_CONFIG,
+        ...(prev.planCardConfig || {}),
+        [key]: value,
+      },
+    }));
+  };
+
+  const handleSavePlanBoxOnly = async () => {
+    setSavingPlanBox(true);
+    try {
+      await adminSavePlanCardSettings(
+        userProfile,
+        {
+          planFee: Math.max(0, Number(draft.plan50Price) || 0),
+          perLinkAmount: getPerLinkAmount(draft),
+          affiliateCommissionPercent: getAffiliateCommissionPercent(draft),
+          planCardConfig: sanitizePlanCardConfig(planCardDraft),
+        },
+        settings,
+      );
+      pushToast(
+        'success',
+        'Plan Box Updated',
+        'Plan name, one-time fee, rates, and all box texts are live immediately.',
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        'Save Failed',
+        err instanceof Error ? err.message : 'Unable to save plan box settings.',
+      );
+    } finally {
+      setSavingPlanBox(false);
+    }
+  };
 
   const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1445,7 +2097,27 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
     if (e) e.preventDefault();
     setSaving(true);
     try {
-      await adminSaveSettings(userProfile, draft);
+      const unifiedPrice = Math.max(0, Number(draft.plan50Price) || 0);
+      const unifiedSalary = Math.max(0, Number(draft.plan50MonthlySalary) || 0);
+      const unifiedComm = Math.max(0, Number(draft.plan50WeeklyCommission) || 0);
+      const cleanAffiliatePct = Math.max(
+        0,
+        Math.min(100, round2(Number(draft.affiliateCommissionPercent ?? 10) || 0)),
+      );
+      await adminSaveSettings(userProfile, {
+        ...draft,
+        plan50Price: unifiedPrice,
+        plan100Price: unifiedPrice,
+        plan150Price: unifiedPrice,
+        plan50MonthlySalary: unifiedSalary,
+        plan100MonthlySalary: unifiedSalary,
+        plan150MonthlySalary: unifiedSalary,
+        plan50WeeklyCommission: unifiedComm,
+        plan100WeeklyCommission: unifiedComm,
+        plan150WeeklyCommission: unifiedComm,
+        affiliateCommissionPercent: cleanAffiliatePct,
+        planCardConfig: planCardDraft,
+      });
       pushToast('success', 'Settings Saved', 'All updates are live immediately.');
     } catch (err) {
       pushToast('error', 'Save Failed', err instanceof Error ? err.message : 'Unable to save.');
@@ -1468,7 +2140,8 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
             Settings, QR Code &amp; Training Videos
           </h1>
           <p className="text-xs sm:text-sm text-white/90 mt-1">
-            Manage your UPI QR code, training videos, 50/100/150 plan rates, and support replies.
+            Manage your UPI QR code, training videos, Work Plan box &amp; rates, and support
+            replies.
           </p>
         </div>
         {showTopSave ? (
@@ -1487,8 +2160,9 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
       <VioletSubTabBar
         tabs={[
           { id: 'qr', label: 'UPI QR Code' },
-          { id: 'videos', label: 'Training Price & Videos' },
-          { id: 'pricing', label: '50/100/150 Rates & Rules' },
+          { id: 'videos', label: 'Training Videos' },
+          { id: 'pricing', label: 'Plan Box & Rates' },
+          { id: 'telegram', label: 'Telegram Contacts' },
           { id: 'support', label: 'Support Tickets', count: openTicketsCount },
         ]}
         active={subTab}
@@ -1590,9 +2264,421 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
       {/* Sub-tab 2: Training Price & Videos */}
       {subTab === 'videos' ? <AdminTrainingEditorSection /> : null}
 
-      {/* Sub-tab 3: 50/100/150 Plan Rates & Rules */}
+      {/* Sub-tab 3: Work Plan Box Customizer & Rates */}
       {subTab === 'pricing' ? (
         <form onSubmit={handleSaveAll} className="space-y-6">
+          {/* Work Plan Box Customizer Card */}
+          <div className="bg-white border-2 border-fuchsia-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-fuchsia-100 bg-gradient-to-r from-violet-50 via-fuchsia-50 to-rose-50 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Work Plan Box Customizer (Dashboard Plan Card)
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Plan name, top badge, One-Time Plan Fee, charon inner boxes ke labels/notes, aur
+                  button text sab kuch yahan se customize karein.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((p) => ({
+                      ...p,
+                      planCardConfig: { ...DEFAULT_PLAN_CARD_CONFIG },
+                    }))
+                  }
+                  className="px-3 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition-colors"
+                >
+                  Reset Texts
+                </button>
+                <button
+                  type="button"
+                  disabled={savingPlanBox || saving}
+                  onClick={handleSavePlanBoxOnly}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-violet-600 via-fuchsia-600 to-rose-500 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-xs"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingPlanBox ? 'Saving...' : 'Save Plan Box'}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* Header Banner Fields */}
+              <div className="rounded-2xl bg-violet-50/50 border border-violet-100 p-4 space-y-3">
+                <div className="text-xs font-extrabold text-violet-900 uppercase tracking-wider">
+                  Plan Header &amp; Status Badges
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Plan Name / Main Heading
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={140}
+                      value={planCardDraft.planTitle}
+                      onChange={(e) => updatePlanCardField('planTitle', e.target.value)}
+                      placeholder="Unlimited Links Page Management Plan"
+                      className="w-full px-3 py-2 text-xs bg-white border border-violet-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Top Eyebrow / Subtitle Badge
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={planCardDraft.badgeText}
+                      onChange={(e) => updatePlanCardField('badgeText', e.target.value)}
+                      placeholder="Single Official Work Plan · Zero Extra Fees"
+                      className="w-full px-3 py-2 text-xs bg-white border border-violet-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Active Plan Badge Text
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={planCardDraft.activeBadgeText}
+                      onChange={(e) => updatePlanCardField('activeBadgeText', e.target.value)}
+                      placeholder="Active · Unlimited Links Unlocked"
+                      className="w-full px-3 py-2 text-xs bg-white border border-violet-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Pending Payment Badge Text
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={planCardDraft.pendingBadgeText}
+                      onChange={(e) => updatePlanCardField('pendingBadgeText', e.target.value)}
+                      placeholder="Payment Pending Verification"
+                      className="w-full px-3 py-2 text-xs bg-white border border-violet-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 4 Metric Boxes */}
+              <div className="grid md:grid-cols-2 gap-4">
+                {/* Box 1: One-Time Plan Fee */}
+                <div className="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 p-4 space-y-3">
+                  <div className="text-xs font-extrabold text-indigo-900 uppercase tracking-wider">
+                    Box 1 · One-Time Plan Fee
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Box Label
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={planCardDraft.feeCardLabel}
+                        onChange={(e) => updatePlanCardField('feeCardLabel', e.target.value)}
+                        placeholder="One-Time Plan Fee"
+                        className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Plan Fee Amount (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000000}
+                        value={draft.plan50Price}
+                        onChange={(e) => setNum('plan50Price', e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-indigo-200 rounded-xl"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Text When Fee is ₹0
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={planCardDraft.feeCardFreeText}
+                        onChange={(e) => updatePlanCardField('feeCardFreeText', e.target.value)}
+                        placeholder="Free (₹0)"
+                        className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Bottom Note
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={160}
+                        value={planCardDraft.feeCardNote}
+                        onChange={(e) => updatePlanCardField('feeCardNote', e.target.value)}
+                        placeholder="Pay once, no extra charge"
+                        className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-xl"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Box 2: Facebook Page Links */}
+                <div className="rounded-2xl bg-fuchsia-50/60 border border-fuchsia-200/80 p-4 space-y-3">
+                  <div className="text-xs font-extrabold text-fuchsia-900 uppercase tracking-wider">
+                    Box 2 · Links Limit Highlight
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Box Label
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={planCardDraft.linksCardLabel}
+                        onChange={(e) => updatePlanCardField('linksCardLabel', e.target.value)}
+                        placeholder="Facebook Page Links"
+                        className="w-full px-3 py-2 text-xs bg-white border border-fuchsia-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Main Value Text
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={planCardDraft.linksCardValue}
+                        onChange={(e) => updatePlanCardField('linksCardValue', e.target.value)}
+                        placeholder="Unlimited"
+                        className="w-full px-3 py-2 text-xs font-bold bg-white border border-fuchsia-200 rounded-xl"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Bottom Note
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={planCardDraft.linksCardNote}
+                      onChange={(e) => updatePlanCardField('linksCardNote', e.target.value)}
+                      placeholder="Submit as many as you want"
+                      className="w-full px-3 py-2 text-xs bg-white border border-fuchsia-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Box 3: Per-Link Rate */}
+                <div className="rounded-2xl bg-blue-50/60 border border-blue-200/80 p-4 space-y-3">
+                  <div className="text-xs font-extrabold text-blue-900 uppercase tracking-wider">
+                    Box 3 · Per-Link Rate
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Box Label
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={planCardDraft.perLinkCardLabel}
+                        onChange={(e) => updatePlanCardField('perLinkCardLabel', e.target.value)}
+                        placeholder="Per-Link Rate"
+                        className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Per-Link Amount (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10000}
+                        step="0.5"
+                        value={draft.perLinkAmount ?? 1.5}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            perLinkAmount: Math.max(
+                              0,
+                              Math.min(10000, round2(Number(e.target.value) || 0)),
+                            ),
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-blue-200 rounded-xl"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Bottom Note
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={planCardDraft.perLinkCardNote}
+                      onChange={(e) => updatePlanCardField('perLinkCardNote', e.target.value)}
+                      placeholder="Per approved Facebook link"
+                      className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Box 4: Affiliate Commission */}
+                <div className="rounded-2xl bg-emerald-50/60 border border-emerald-200/80 p-4 space-y-3">
+                  <div className="text-xs font-extrabold text-emerald-900 uppercase tracking-wider">
+                    Box 4 · Affiliate Commission
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Box Label
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={planCardDraft.affiliateCardLabel}
+                        onChange={(e) => updatePlanCardField('affiliateCardLabel', e.target.value)}
+                        placeholder="Affiliate Commission"
+                        className="w-full px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Rate (%)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        value={draft.affiliateCommissionPercent ?? 10}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            affiliateCommissionPercent: Math.max(
+                              0,
+                              Math.min(100, round2(Number(e.target.value) || 0)),
+                            ),
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-emerald-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Unit Suffix
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={planCardDraft.affiliateCardUnit}
+                        onChange={(e) => updatePlanCardField('affiliateCardUnit', e.target.value)}
+                        placeholder="/ page"
+                        className="w-full px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Bottom Note{' '}
+                      <span className="font-normal text-slate-500">
+                        (use {'{amount}'} for {formatINR(getPerApprovedPageCommission(draft))})
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={planCardDraft.affiliateCardNote}
+                      onChange={(e) => updatePlanCardField('affiliateCardNote', e.target.value)}
+                      placeholder="{amount} per approved page"
+                      className="w-full px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Button Texts */}
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+                <div className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+                  Plan Action Button Labels
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Paid Plan Button{' '}
+                      <span className="font-normal text-slate-500">({' {fee} '})</span>
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={planCardDraft.activatePaidButtonText}
+                      onChange={(e) =>
+                        updatePlanCardField('activatePaidButtonText', e.target.value)
+                      }
+                      placeholder="Activate Plan & Pay {fee}"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Free (₹0) Button
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={planCardDraft.activateFreeButtonText}
+                      onChange={(e) =>
+                        updatePlanCardField('activateFreeButtonText', e.target.value)
+                      }
+                      placeholder="Activate Work Plan (₹0)"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Pending Payment Button
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={planCardDraft.pendingButtonText}
+                      onChange={(e) => updatePlanCardField('pendingButtonText', e.target.value)}
+                      placeholder="View Pending Payment →"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Active Plan Button{' '}
+                      <span className="font-normal text-slate-500">({' {count} '})</span>
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={planCardDraft.activeButtonText}
+                      onChange={(e) => updatePlanCardField('activeButtonText', e.target.value)}
+                      placeholder="Submit Links ({count} Added) ↓"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Per-Link Amount Card */}
           <div className="bg-white border-2 border-violet-100 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
@@ -1636,15 +2722,70 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
             </div>
           </div>
 
+          {/* Affiliate Commission % Per Approved Page Card */}
+          <div className="bg-white border-2 border-pink-100 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Affiliate Commission (% Per Approved Page)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Jitne pages approve honge utne pages par referrer ko yehi % commission milega — abhi:{' '}
+                <span className="font-mono font-bold text-emerald-700">
+                  {getAffiliateCommissionPercent(draft)}% of {formatINR(getPerLinkAmount(draft))} ={' '}
+                  {formatINR(getPerApprovedPageCommission(draft))} / approved page
+                </span>
+                .
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {[5, 10, 15, 20, 25].map((pctPreset) => (
+                <button
+                  key={pctPreset}
+                  type="button"
+                  onClick={() =>
+                    setDraft((p) => ({ ...p, affiliateCommissionPercent: pctPreset }))
+                  }
+                  className={`px-3 py-1.5 text-xs font-mono font-bold rounded-xl border transition-colors ${
+                    getAffiliateCommissionPercent(draft) === pctPreset
+                      ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
+                      : 'bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100'
+                  }`}
+                >
+                  {pctPreset}%
+                </button>
+              ))}
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={draft.affiliateCommissionPercent ?? 10}
+                  onChange={(e) =>
+                    setDraft((p) => ({
+                      ...p,
+                      affiliateCommissionPercent: Math.max(
+                        0,
+                        Math.min(100, round2(Number(e.target.value) || 0)),
+                      ),
+                    }))
+                  }
+                  className="w-24 px-3 py-1.5 text-xs font-mono font-extrabold border-2 border-pink-200 rounded-xl"
+                />
+                <span className="text-xs font-extrabold text-pink-700">%</span>
+              </div>
+            </div>
+          </div>
+
           <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
             <div className="px-5 py-4 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-pink-50 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  50 / 100 / 150 Page Management Rates
+                  Single Unlimited Links Plan Rates
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Configure Plan Fee (₹0 for free plans), Monthly Salary, and Weekly Affiliate
-                  Commission.
+                  Sirf ek hi plan hai — users pay ONLY this one-time plan fee and can submit
+                  unlimited unique Facebook Page links. Set ₹0 for a free plan.
                 </p>
               </div>
               <button
@@ -1661,100 +2802,63 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
                 <thead>
                   <tr className="bg-violet-50/40 border-b border-violet-100 font-bold text-violet-900">
                     <th className="py-3 px-4">Work Plan</th>
-                    <th className="py-3 px-4">Plan Fee (₹)</th>
-                    <th className="py-3 px-4">Monthly Salary (₹)</th>
-                    <th className="py-3 px-4">Weekly Affiliate Comm. (₹)</th>
+                    <th className="py-3 px-4">One-Time Plan Fee (₹)</th>
+                    <th className="py-3 px-4">Base Monthly Salary (₹)</th>
+                    <th className="py-3 px-4">Affiliate Comm. (% / Approved Page)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-violet-50">
                   <tr>
-                    <td className="py-3 px-4 font-extrabold text-violet-900">50 Pages Plan</td>
-                    <td className="py-3 px-4">
+                    <td className="py-3.5 px-4">
+                      <div className="font-extrabold text-violet-900">
+                        Unlimited Links Work Plan
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Single plan · Unlimited FB page links
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4">
                       <input
                         type="number"
                         min={0}
                         value={draft.plan50Price}
                         onChange={(e) => setNum('plan50Price', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
+                        className="w-36 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3.5 px-4">
                       <input
                         type="number"
                         min={0}
                         value={draft.plan50MonthlySalary}
                         onChange={(e) => setNum('plan50MonthlySalary', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
+                        className="w-36 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
                       />
                     </td>
-                    <td className="py-3 px-4">
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.plan50WeeklyCommission}
-                        onChange={(e) => setNum('plan50WeeklyCommission', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                      />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-3 px-4 font-extrabold text-fuchsia-800">100 Pages Plan</td>
-                    <td className="py-3 px-4">
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.plan100Price}
-                        onChange={(e) => setNum('plan100Price', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                      />
-                    </td>
-                    <td className="py-3 px-4">
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.plan100MonthlySalary}
-                        onChange={(e) => setNum('plan100MonthlySalary', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                      />
-                    </td>
-                    <td className="py-3 px-4">
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.plan100WeeklyCommission}
-                        onChange={(e) => setNum('plan100WeeklyCommission', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                      />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-3 px-4 font-extrabold text-pink-700">150 Pages Plan</td>
-                    <td className="py-3 px-4">
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.plan150Price}
-                        onChange={(e) => setNum('plan150Price', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                      />
-                    </td>
-                    <td className="py-3 px-4">
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.plan150MonthlySalary}
-                        onChange={(e) => setNum('plan150MonthlySalary', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                      />
-                    </td>
-                    <td className="py-3 px-4">
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.plan150WeeklyCommission}
-                        onChange={(e) => setNum('plan150WeeklyCommission', e.target.value)}
-                        className="w-32 px-3 py-1.5 text-xs font-mono font-bold border border-violet-200 rounded-xl"
-                      />
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          value={draft.affiliateCommissionPercent ?? 10}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              affiliateCommissionPercent: Math.max(
+                                0,
+                                Math.min(100, round2(Number(e.target.value) || 0)),
+                              ),
+                            }))
+                          }
+                          className="w-24 px-3 py-1.5 text-xs font-mono font-bold border border-pink-200 rounded-xl"
+                        />
+                        <span className="text-xs font-bold text-pink-700">%</span>
+                        <span className="text-[11px] font-mono text-emerald-700">
+                          ({formatINR(getPerApprovedPageCommission(draft))}/pg)
+                        </span>
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -1897,13 +3001,16 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
         </form>
       ) : null}
 
-      {/* Sub-tab 4: Support Tickets */}
+      {/* Sub-tab 4: Telegram Contacts (Work Material & Customer Support) */}
+      {subTab === 'telegram' ? <AdminTelegramContactsCard /> : null}
+
+      {/* Sub-tab 5: Support Tickets */}
       {subTab === 'support' ? <AdminSupportTab data={data} embedded /> : null}
     </div>
   );
 }
 
-// ==================== 4. SUPPORT TICKETS CONSOLE ====================
+// ==================== 4. SUPPORT TICKETS & TELEGRAM CONSOLE ====================
 export function AdminSupportTab({
   data,
   embedded = false,
@@ -1925,21 +3032,24 @@ export function AdminSupportTab({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        {!embedded ? (
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-              Support Tickets
-            </h1>
-            <p className="text-sm text-slate-600 mt-0.5">
-              Reply to creator questions about payments, page approvals, or payouts.
-            </p>
-          </div>
-        ) : (
-          <div className="text-sm font-extrabold text-slate-900">
-            Support Tickets ({data.supportTickets.length})
-          </div>
-        )}
+      {!embedded ? (
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            Work Material, Telegram &amp; Support
+          </h1>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Set Telegram usernames for Work Material and Customer Support, and reply to creator
+            tickets.
+          </p>
+        </div>
+      ) : null}
+
+      <AdminTelegramContactsCard />
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+        <div className="text-sm font-extrabold text-slate-900">
+          Support Tickets ({data.supportTickets.length})
+        </div>
         <VioletSubTabBar
           tabs={[
             { id: 'Open', label: 'Open', count: openCount },

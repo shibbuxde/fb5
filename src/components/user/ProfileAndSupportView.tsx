@@ -1,8 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { HelpCircle, Save, Send, Upload, User } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  FolderOpen,
+  Headphones,
+  HelpCircle,
+  Save,
+  Send,
+  Upload,
+  User,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { submitSupportTicket, updateUserProfile } from '../../lib/firestoreService';
-import { compressImageToDataUrl, formatTimestamp } from '../../lib/utils';
+import {
+  compressImageToDataUrl,
+  formatTelegramHandle,
+  formatTimestamp,
+  getTelegramUrl,
+  sanitizeTelegramCardsConfig,
+} from '../../lib/utils';
 import { EmptyState, StatusText } from '../CommonUI';
 
 export function ProfileSettingsView() {
@@ -166,6 +183,161 @@ export function ProfileSettingsView() {
   );
 }
 
+export function TelegramSupportCards({ compact = false }: { compact?: boolean }) {
+  const { settings, pushToast } = useApp();
+  const [copiedKey, setCopiedKey] = useState<'work' | 'support' | null>(null);
+
+  const cards = sanitizeTelegramCardsConfig(settings.telegramCardsConfig);
+  const workHandle = formatTelegramHandle(settings.workMaterialTelegram);
+  const workUrl = getTelegramUrl(settings.workMaterialTelegram);
+  const supportHandle = formatTelegramHandle(settings.customerSupportTelegram);
+  const supportUrl = getTelegramUrl(settings.customerSupportTelegram);
+
+  const handleCopyHandle = async (key: 'work' | 'support', handle: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(handle);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = handle;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopiedKey(key);
+    pushToast('success', 'Username Copied', `${label}: ${handle} copied to clipboard.`);
+    window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? null : prev));
+    }, 1800);
+  };
+
+  return (
+    <div className="grid md:grid-cols-2 gap-4">
+      {/* Work Material Telegram Card */}
+      <div
+        className={`bg-white border-2 border-indigo-200/90 rounded-2xl shadow-xs flex flex-col justify-between gap-4 ${
+          compact ? 'p-4' : 'p-5'
+        }`}
+      >
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <FolderOpen className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+              {cards.workMaterialLabel}
+            </div>
+            <h2 className="text-base font-extrabold text-slate-900 mt-0.5">
+              {cards.workMaterialTitle}
+            </h2>
+            <p className="text-xs text-slate-600 mt-1 leading-relaxed whitespace-pre-line">
+              {cards.workMaterialDescription}
+            </p>
+          </div>
+        </div>
+
+        {workUrl ? (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-indigo-100">
+            <button
+              type="button"
+              onClick={() => handleCopyHandle('work', workHandle, cards.workMaterialTitle)}
+              title="Click to copy Telegram username"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-bold rounded-xl border transition-all ${
+                copiedKey === 'work'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                  : 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100'
+              }`}
+            >
+              <span>{workHandle}</span>
+              {copiedKey === 'work' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 opacity-75" />
+              )}
+            </button>
+            <a
+              href={workUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-extrabold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110 rounded-xl shadow-xs transition-all"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{cards.workMaterialButtonText}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+        ) : (
+          <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 whitespace-pre-line">
+            {cards.workMaterialEmptyText}
+          </div>
+        )}
+      </div>
+
+      {/* Customer Support Telegram Card */}
+      <div
+        className={`bg-white border-2 border-sky-200/90 rounded-2xl shadow-xs flex flex-col justify-between gap-4 ${
+          compact ? 'p-4' : 'p-5'
+        }`}
+      >
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <Headphones className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-sky-600">
+              {cards.customerSupportLabel}
+            </div>
+            <h2 className="text-base font-extrabold text-slate-900 mt-0.5">
+              {cards.customerSupportTitle}
+            </h2>
+            <p className="text-xs text-slate-600 mt-1 leading-relaxed whitespace-pre-line">
+              {cards.customerSupportDescription}
+            </p>
+          </div>
+        </div>
+
+        {supportUrl ? (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-sky-100">
+            <button
+              type="button"
+              onClick={() => handleCopyHandle('support', supportHandle, cards.customerSupportTitle)}
+              title="Click to copy Telegram username"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-bold rounded-xl border transition-all ${
+                copiedKey === 'support'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                  : 'bg-sky-50 border-sky-200 text-sky-800 hover:bg-sky-100'
+              }`}
+            >
+              <span>{supportHandle}</span>
+              {copiedKey === 'support' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 opacity-75" />
+              )}
+            </button>
+            <a
+              href={supportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-extrabold text-white bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 rounded-xl shadow-xs transition-all"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{cards.customerSupportButtonText}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+        ) : (
+          <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 whitespace-pre-line">
+            {cards.customerSupportEmptyText}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SupportView() {
   const { userProfile, mySupportTickets, pushToast } = useApp();
   const [subject, setSubject] = useState('');
@@ -193,13 +365,21 @@ export function SupportView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Support Desk</h1>
-        <p className="text-sm text-slate-600 mt-1">
-          Need help with Facebook Page review, weekly verification, or payouts? Submit a ticket
-          directly to Admin.
+      <div className="rounded-2xl bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 p-5 sm:p-6 text-white shadow-md">
+        <div className="inline-flex items-center gap-2 text-xs font-bold text-white/90">
+          <Send className="w-4 h-4" />
+          <span>Direct Telegram Channels</span>
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1">
+          Work Material &amp; Customer Support
+        </h1>
+        <p className="text-xs sm:text-sm text-white/90 mt-1 max-w-2xl">
+          Connect directly on Telegram for daily work material and instant customer support, or
+          submit a ticket below.
         </p>
       </div>
+
+      <TelegramSupportCards />
 
       <div className="grid lg:grid-cols-12 gap-6">
         <form

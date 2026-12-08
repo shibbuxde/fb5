@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import {
   Bell,
   CheckCheck,
-  CreditCard,
   LayoutDashboard,
   LogOut,
   Menu,
   PlayCircle,
+  Send,
   Share2,
   Shield,
   User,
@@ -17,7 +17,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
 import { markNotificationRead } from '../lib/firestoreService';
-import { formatINR, formatTimestamp } from '../lib/utils';
+import { formatINR, formatTimestamp, USD_TO_INR_RATE } from '../lib/utils';
 import type { UserNavView } from '../types';
 
 const SIDEBAR_ITEMS: {
@@ -33,13 +33,6 @@ const SIDEBAR_ITEMS: {
     icon: LayoutDashboard,
     activeGradient: 'bg-gradient-to-r from-blue-600 to-indigo-600 shadow-md shadow-blue-500/25',
     idleIconColor: 'text-blue-500',
-  },
-  {
-    id: 'payment',
-    label: 'Payment',
-    icon: CreditCard,
-    activeGradient: 'bg-gradient-to-r from-pink-600 to-rose-600 shadow-md shadow-rose-500/25',
-    idleIconColor: 'text-rose-500',
   },
   {
     id: 'affiliate',
@@ -69,6 +62,13 @@ const SIDEBAR_ITEMS: {
     activeGradient: 'bg-gradient-to-r from-emerald-600 to-teal-500 shadow-md shadow-emerald-500/25',
     idleIconColor: 'text-emerald-500',
   },
+  {
+    id: 'support',
+    label: 'Work Material & Support',
+    icon: Send,
+    activeGradient: 'bg-gradient-to-r from-sky-500 to-blue-600 shadow-md shadow-sky-500/25',
+    idleIconColor: 'text-sky-500',
+  },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -80,6 +80,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setUserView,
     wallet,
     myNotifications,
+    currency,
+    setCurrency,
     handleLogout,
   } = useApp();
 
@@ -146,18 +148,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </motion.button>
         </div>
 
-        {/* Right: Payment | Wallet | Notifications | Admin | Profile */}
+        {/* Right: Currency Switch | Wallet | Notifications | Admin | Profile */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          <motion.button
-            type="button"
-            whileHover={{ y: -1, scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
-            onClick={() => handleSelectNav('payment')}
-            className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-orange-500 hover:brightness-110 rounded-xl shadow-md shadow-rose-500/25 transition-all whitespace-nowrap shrink-0"
+          {/* INR / USD Currency Switch */}
+          <div
+            role="group"
+            aria-label="Currency switcher"
+            title={`Switch currency between INR (₹) and USD ($ · $1 = ₹${USD_TO_INR_RATE})`}
+            className="inline-flex items-center p-0.5 rounded-xl bg-indigo-50/95 border border-indigo-200/80 shadow-2xs shrink-0"
           >
-            <CreditCard className="w-4 h-4 shrink-0" />
-            <span>Payment</span>
-          </motion.button>
+            <button
+              type="button"
+              onClick={() => setCurrency('INR')}
+              aria-pressed={currency === 'INR'}
+              className={`px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-extrabold rounded-[9px] transition-all whitespace-nowrap ${
+                currency === 'INR'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-indigo-800'
+              }`}
+            >
+              ₹<span className="hidden sm:inline ml-0.5">INR</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrency('USD')}
+              aria-pressed={currency === 'USD'}
+              className={`px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-extrabold rounded-[9px] transition-all whitespace-nowrap ${
+                currency === 'USD'
+                  ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-emerald-800'
+              }`}
+            >
+              $<span className="hidden sm:inline ml-0.5">USD</span>
+            </button>
+          </div>
 
           <motion.button
             type="button"

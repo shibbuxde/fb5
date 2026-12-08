@@ -2,7 +2,7 @@ import { getTodayDateKey } from '../../lib/utils';
 import type { AffiliateReferral, FacebookPageLink, UserProfile } from '../../types';
 import type { AdminDataset } from './useAdminData';
 
-export const DAILY_ACTIVE_PAGE_THRESHOLD = 50;
+export const DAILY_ACTIVE_PAGE_THRESHOLD = 1;
 
 export function toMillis(ts?: { toMillis?: () => number } | null): number {
   if (!ts || typeof ts.toMillis !== 'function') return 0;
@@ -35,7 +35,7 @@ export interface GmailActivityRow {
   totalCount: number;
   approvedCount: number;
   pendingCount: number;
-  isActiveToday: boolean; // Strict client rule: >= 50 pages submitted today
+  isActiveToday: boolean; // Active today if at least 1 link was submitted today
   pages: FacebookPageLink[];
   todayPages: FacebookPageLink[];
 }

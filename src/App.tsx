@@ -16,6 +16,7 @@ import { AppProvider, useApp } from './context/AppContext';
 function PlatformRouter() {
   const {
     firebaseUser,
+    isEmailVerified,
     authReady,
     initializingProfile,
     profileSyncError,
@@ -46,7 +47,7 @@ function PlatformRouter() {
     );
   }
 
-  if (!firebaseUser || !firebaseUser.emailVerified) {
+  if (!firebaseUser || !isEmailVerified) {
     return (
       <>
         <AuthScreen />
@@ -61,7 +62,11 @@ function PlatformRouter() {
         <div className="w-full max-w-md bg-white/90 backdrop-blur-md border border-indigo-100 rounded-2xl px-8 py-7 text-center space-y-4 shadow-lg">
           {profileSyncError && !initializingProfile ? (
             <>
-              <div className="text-base font-bold text-slate-900">Unable to reach server</div>
+              <div className="text-base font-bold text-slate-900">
+                {profileSyncError.toLowerCase().includes('permission')
+                  ? 'Account Permission Check'
+                  : 'Unable to reach server'}
+              </div>
               <div className="text-xs text-slate-600 leading-relaxed">{profileSyncError}</div>
               <div className="flex items-center justify-center gap-3 pt-1">
                 <button

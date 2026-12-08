@@ -56,43 +56,111 @@ export function WalletAndWithdrawalView({
     }
   }, [paymentMethod]);
 
-  if (!userProfile) return null;
-
   const hasBank = Boolean(
-    paymentMethod?.bankHolderName &&
-      paymentMethod?.bankName &&
-      paymentMethod?.accountNumber &&
-      paymentMethod?.ifscCode,
+    paymentMethod?.bankHolderName?.trim() &&
+      paymentMethod?.bankName?.trim() &&
+      paymentMethod?.accountNumber?.trim() &&
+      paymentMethod?.ifscCode?.trim(),
   );
-  const hasUpi = Boolean(paymentMethod?.upiId && paymentMethod?.upiHolderName);
+  const hasUpi = Boolean(paymentMethod?.upiId?.trim());
+  const hasAnyMethod = hasBank || hasUpi;
+  const selectedMethodReady = withdrawMethod === 'upi' ? hasUpi : hasBank;
+
+  // Automatically pick the registered payout method if only one (UPI or Bank) is saved
+  useEffect(() => {
+    if (hasBank && !hasUpi) {
+      setWithdrawMethod('bank');
+    } else if (hasUpi && !hasBank) {
+      setWithdrawMethod('upi');
+    }
+  }, [hasBank, hasUpi]);
+
+  if (!userProfile) return null;
 
   const handleSavePaymentDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     setMethodError('');
-    if (accountNumber.trim() && accountNumber.trim() !== confirmAccountNumber.trim()) {
-      setMethodError('Account Number and Confirm Account Number do not match.');
+
+    const cleanBankHolder = bankHolderName.trim();
+    const cleanBankName = bankName.trim();
+    const cleanAcc = accountNumber.trim();
+    const cleanConfirmAcc = confirmAccountNumber.trim();
+    const cleanIfsc = ifscCode.trim().toUpperCase();
+    const cleanUpi = upiId.trim();
+    const cleanUpiHolder = upiHolderName.trim();
+
+    const anyBankEntered = Boolean(
+      cleanBankHolder || cleanBankName || cleanAcc || cleanConfirmAcc || cleanIfsc,
+    );
+    const anyUpiEntered = Boolean(cleanUpi || cleanUpiHolder);
+
+    if (!anyBankEntered && !anyUpiEntered) {
+      setMethodError(
+        'Please enter at least one payment method — either UPI details or Bank Account details (or both).',
+      );
       return;
     }
-    if (ifscCode.trim() && !/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(ifscCode.trim())) {
-      setMethodError('Please enter a valid 11-character IFSC Code (e.g., SBIN0001234).');
-      return;
+
+    if (anyBankEntered) {
+      if (!cleanBankHolder || !cleanBankName || !cleanAcc || !cleanIfsc) {
+        setMethodError(
+          'To save Bank Account details, please fill Account Holder Name, Bank Name, Account Number, and IFSC Code (or leave all Bank fields empty if you only want UPI).',
+        );
+        return;
+      }
+      if (cleanAcc !== cleanConfirmAcc) {
+        setMethodError('Account Number and Confirm Account Number do not match.');
+        return;
+      }
+      if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(cleanIfsc)) {
+        setMethodError('Please enter a valid 11-character IFSC Code (e.g., SBIN0001234).');
+        return;
+      }
     }
-    if (upiId.trim() && !upiId.includes('@')) {
-      setMethodError('Please enter a valid UPI ID (e.g., yourname@okaxis).');
-      return;
+
+    if (anyUpiEntered) {
+      if (!cleanUpi || !cleanUpi.includes('@')) {
+        setMethodError(
+          'Please enter a valid UPI ID (e.g., yourname@okaxis) or leave UPI fields empty if you only want Bank transfer.',
+        );
+        return;
+      }
     }
+
+    const finalUpiHolder = anyUpiEntered ? cleanUpiHolder || userProfile.fullName : '';
 
     setSavingMethod(true);
     try {
       await savePaymentMethod(userProfile.uid, {
-        bankHolderName,
-        bankName,
-        accountNumber,
-        ifscCode,
-        upiId,
-        upiHolderName,
+        bankHolderName: anyBankEntered ? cleanBankHolder : '',
+        bankName: anyBankEntered ? cleanBankName : '',
+        accountNumber: anyBankEntered ? cleanAcc : '',
+        ifscCode: anyBankEntered ? cleanIfsc : '',
+        upiId: anyUpiEntered ? cleanUpi : '',
+        upiHolderName: finalUpiHolder,
       });
-      pushToast('success', 'Payment Details Saved', 'Your Bank Account and UPI details have been securely updated.');
+
+      if (anyBankEntered && !anyUpiEntered) {
+        setWithdrawMethod('bank');
+        pushToast(
+          'success',
+          'Bank Details Saved',
+          'You can now submit withdrawal requests directly to your Bank Account.',
+        );
+      } else if (anyUpiEntered && !anyBankEntered) {
+        setWithdrawMethod('upi');
+        pushToast(
+          'success',
+          'UPI Details Saved',
+          'You can now submit withdrawal requests directly to your UPI ID.',
+        );
+      } else {
+        pushToast(
+          'success',
+          'Bank & UPI Details Saved',
+          'Both payout methods are saved — you can withdraw to either UPI or Bank.',
+        );
+      }
     } catch (err) {
       setMethodError(err instanceof Error ? err.message : 'Unable to save payment details.');
     } finally {
@@ -159,8 +227,8 @@ export function WalletAndWithdrawalView({
             {mode === 'wallet' ? 'Wallet & Withdraw' : 'Withdrawal Requests'}
           </h1>
           <p className="text-xs sm:text-sm text-white/90 mt-1">
-            Withdraw your verified wallet balance directly to your UPI ID or Bank Account. Min
-            withdrawal: {formatINR(settings.minWithdrawalLimit)}.
+            Withdraw your verified wallet balance via UPI ID or Bank Account (adding either one is
+            enough). Min withdrawal: {formatINR(settings.minWithdrawalLimit)}.
           </p>
         </div>
         <div className="shrink-0 bg-white/15 backdrop-blur-xs border border-white/25 rounded-xl px-5 py-3 text-right">
@@ -187,7 +255,7 @@ export function WalletAndWithdrawalView({
         <MetricCell
           label="Total Affiliate Income"
           value={formatINR(wallet.totalAffiliateIncome)}
-          subtext={`Pending Audit Earnings: ${formatINR(wallet.pendingEarnings)}`}
+          subtext={`Pending Balance: ${formatINR(wallet.pendingEarnings)}`}
         />
         <MetricCell
           label="Total Withdrawn"
@@ -216,25 +284,27 @@ export function WalletAndWithdrawalView({
 
           <form onSubmit={handleWithdrawalSubmit} className="space-y-4">
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-700">Withdrawal Amount (₹)</label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="text-xs font-semibold text-slate-700">
+                  Withdrawal Amount (in ₹ INR)
+                </label>
                 <button
                   type="button"
                   onClick={() => setWithdrawAmount(String(wallet.availableBalance))}
                   className="text-[11px] font-semibold text-violet-700 hover:underline"
                 >
-                  Use Max ({formatINR(wallet.availableBalance)})
+                  Use Max (₹{wallet.availableBalance.toLocaleString('en-IN', { maximumFractionDigits: 2 })})
                 </button>
               </div>
               <input
                 type="number"
                 step="0.01"
-                min={settings.minWithdrawalLimit}
+                min={Math.max(1, settings.minWithdrawalLimit)}
                 max={wallet.availableBalance}
                 required
                 value={withdrawAmount}
                 onChange={(e) => setWithdrawAmount(e.target.value)}
-                placeholder={`Min ${settings.minWithdrawalLimit}`}
+                placeholder={`Min ₹${Math.max(1, settings.minWithdrawalLimit)}`}
                 className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600"
               />
             </div>
@@ -246,39 +316,78 @@ export function WalletAndWithdrawalView({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setWithdrawMethod('upi')}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors ${
+                  onClick={() => {
+                    setWithdrawMethod('upi');
+                    setWithdrawError('');
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors ${
                     withdrawMethod === 'upi'
-                      ? 'bg-violet-50 border-violet-600 text-violet-800'
+                      ? hasUpi
+                        ? 'bg-violet-50 border-violet-600 text-violet-800'
+                        : 'bg-amber-50 border-amber-400 text-amber-800'
                       : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <Smartphone className="w-4 h-4" />
-                  UPI ID {hasUpi ? '(Saved)' : '(Not Set)'}
+                  <Smartphone className="w-4 h-4 shrink-0" />
+                  <span>UPI</span>
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                      hasUpi
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {hasUpi ? 'Saved' : 'Not Added'}
+                  </span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setWithdrawMethod('bank')}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors ${
+                  onClick={() => {
+                    setWithdrawMethod('bank');
+                    setWithdrawError('');
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors ${
                     withdrawMethod === 'bank'
-                      ? 'bg-violet-50 border-violet-600 text-violet-800'
+                      ? hasBank
+                        ? 'bg-violet-50 border-violet-600 text-violet-800'
+                        : 'bg-amber-50 border-amber-400 text-amber-800'
                       : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <Building2 className="w-4 h-4" />
-                  Bank {hasBank ? '(Saved)' : '(Not Set)'}
+                  <Building2 className="w-4 h-4 shrink-0" />
+                  <span>Bank</span>
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                      hasBank
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {hasBank ? 'Saved' : 'Not Added'}
+                  </span>
                 </button>
               </div>
             </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-600">
-              {withdrawMethod === 'upi'
-                ? hasUpi
-                  ? `Will transfer to UPI: ${paymentMethod?.upiId} (${paymentMethod?.upiHolderName})`
-                  : 'Add and save your UPI ID on the right first.'
-                : hasBank
-                  ? `Will transfer to ${paymentMethod?.bankName} · A/C ••••${paymentMethod?.accountNumber?.slice(-4)} (${paymentMethod?.ifscCode})`
-                  : 'Add and save your Bank Account details on the right first.'}
+              {!hasAnyMethod ? (
+                <span>
+                  Save either your <strong>UPI ID</strong> or <strong>Bank Account</strong> on the
+                  right (only one is required, or add both).
+                </span>
+              ) : withdrawMethod === 'upi' ? (
+                hasUpi ? (
+                  `Will transfer to UPI: ${paymentMethod?.upiId}${
+                    paymentMethod?.upiHolderName ? ` (${paymentMethod.upiHolderName})` : ''
+                  }`
+                ) : (
+                  'UPI is not saved yet. You can switch to your saved Bank Account above, or add your UPI ID on the right.'
+                )
+              ) : hasBank ? (
+                `Will transfer to ${paymentMethod?.bankName} · A/C ••••${paymentMethod?.accountNumber?.slice(-4)} (${paymentMethod?.ifscCode})`
+              ) : (
+                'Bank Account is not saved yet. You can switch to your saved UPI ID above, or add your Bank details on the right.'
+              )}
             </div>
 
             {withdrawError ? (
@@ -290,35 +399,118 @@ export function WalletAndWithdrawalView({
 
             <button
               type="submit"
-              disabled={submittingWithdrawal || wallet.availableBalance < settings.minWithdrawalLimit}
+              disabled={
+                submittingWithdrawal ||
+                !selectedMethodReady ||
+                wallet.availableBalance < settings.minWithdrawalLimit
+              }
               className="w-full py-2.5 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg transition-colors"
             >
-              {submittingWithdrawal ? 'Submitting Withdrawal...' : 'Submit Withdrawal Request'}
+              {submittingWithdrawal
+                ? 'Submitting Withdrawal...'
+                : withdrawMethod === 'upi'
+                  ? 'Request Withdrawal via UPI'
+                  : 'Request Withdrawal via Bank'}
             </button>
           </form>
         </div>
 
         {/* Add / Update Bank Account & UPI Details */}
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Saved Bank Account &amp; UPI Payment Details
+                Payout Payment Details (UPI or Bank — Either One or Both)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Stored securely in private user storage — visible strictly to you and Admin for
-                payout settlement.
+                Sirf UPI ya sirf Bank Account — koi bhi ek detail save karein to withdrawal chal
+                jayega. Chahein to dono bhi save kar sakte hain.
               </p>
             </div>
             <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
           </div>
 
           <form onSubmit={handleSavePaymentDetails} className="space-y-5">
+            {/* UPI Section */}
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5 text-violet-700" />
+                  <span>UPI Details</span>
+                  {hasUpi ? (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700">
+                      Saved
+                    </span>
+                  ) : null}
+                </div>
+                {upiId || upiHolderName ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUpiId('');
+                      setUpiHolderName('');
+                    }}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-rose-600"
+                  >
+                    Clear UPI
+                  </button>
+                ) : null}
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    UPI ID
+                  </label>
+                  <input
+                    type="text"
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    placeholder="e.g., username@okhdfcbank"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    UPI Account Holder Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={upiHolderName}
+                    onChange={(e) => setUpiHolderName(e.target.value)}
+                    placeholder={`Defaults to ${userProfile.fullName}`}
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Bank Section */}
-            <div className="space-y-3">
-              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-violet-700" />
-                Bank Account Details
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-violet-700" />
+                  <span>Bank Account Details</span>
+                  {hasBank ? (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700">
+                      Saved
+                    </span>
+                  ) : null}
+                </div>
+                {bankHolderName || bankName || accountNumber || confirmAccountNumber || ifscCode ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBankHolderName('');
+                      setBankName('');
+                      setAccountNumber('');
+                      setConfirmAccountNumber('');
+                      setIfscCode('');
+                    }}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-rose-600"
+                  >
+                    Clear Bank
+                  </button>
+                ) : null}
               </div>
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
@@ -384,40 +576,6 @@ export function WalletAndWithdrawalView({
               </div>
             </div>
 
-            {/* UPI Section */}
-            <div className="space-y-3 pt-4 border-t border-slate-100">
-              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-violet-700" />
-                UPI Details
-              </div>
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    UPI ID
-                  </label>
-                  <input
-                    type="text"
-                    value={upiId}
-                    onChange={(e) => setUpiId(e.target.value)}
-                    placeholder="e.g., username@okhdfcbank"
-                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    UPI Account Holder Name
-                  </label>
-                  <input
-                    type="text"
-                    value={upiHolderName}
-                    onChange={(e) => setUpiHolderName(e.target.value)}
-                    placeholder="Name registered on UPI"
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600"
-                  />
-                </div>
-              </div>
-            </div>
-
             {methodError ? (
               <div className="flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -425,10 +583,10 @@ export function WalletAndWithdrawalView({
               </div>
             ) : null}
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-[11px] text-slate-500 flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                You can update these details anytime
+                Save either UPI, Bank, or both — update anytime
               </span>
               <button
                 type="submit"

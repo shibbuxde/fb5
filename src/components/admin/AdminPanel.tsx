@@ -5,13 +5,13 @@ import {
   Link2,
   LogOut,
   Settings,
-  Shield,
   Sparkles,
   Users,
   Wallet,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
+import { USD_TO_INR_RATE } from '../../lib/utils';
 import type { AdminNavView } from '../../types';
 import { computeAdminGmailAnalytics } from './adminAnalytics';
 import { AdminNamePoolTab } from './AdminNamePoolTab';
@@ -39,7 +39,7 @@ const SIMPLE_ADMIN_NAV: NavItem[] = [
   {
     id: 'overview',
     label: 'Dashboard',
-    helper: 'Today links, active 50+ & graphs',
+    helper: 'Today links, active creators & graphs',
     icon: LayoutDashboard,
     activeGradient: 'bg-gradient-to-r from-violet-600 to-indigo-600 shadow-md shadow-violet-500/25',
     idleIconColor: 'text-violet-500',
@@ -87,7 +87,16 @@ const SIMPLE_ADMIN_NAV: NavItem[] = [
 ];
 
 export function AdminPanel() {
-  const { isAdmin, adminView, setAdminView, setPortalMode, userProfile, handleLogout } = useApp();
+  const {
+    isAdmin,
+    adminView,
+    setAdminView,
+    setPortalMode,
+    userProfile,
+    currency,
+    setCurrency,
+    handleLogout,
+  } = useApp();
   const data = useAdminData(isAdmin);
   const [inspectedUserUid, setInspectedUserUid] = useState<string | null>(null);
 
@@ -101,9 +110,9 @@ export function AdminPanel() {
   if (!isAdmin) return null;
 
   const pendingPaymentsCount =
+    data.planPurchases.filter((p) => p.paymentStatus === 'pending').length +
     data.trainingPurchases.filter((t) => t.status === 'pending').length +
-    data.withdrawalRequests.filter((w) => w.status !== 'Paid' && w.status !== 'Rejected').length +
-    data.weeklyVerifications.filter((v) => v.status === 'requested').length;
+    data.withdrawalRequests.filter((w) => w.status !== 'Paid' && w.status !== 'Rejected').length;
 
   const pendingLinksCount = data.facebookPages.filter((p) => p.status === 'Pending Approval').length;
   const openTicketsCount = data.supportTickets.filter((s) => s.status === 'Open').length;
@@ -153,7 +162,7 @@ export function AdminPanel() {
             whileHover={{ y: -2 }}
             className="bg-gradient-to-br from-fuchsia-50 to-pink-50 border border-fuchsia-200/80 rounded-xl p-2.5 shadow-2xs"
           >
-            <div className="text-[10px] font-semibold text-fuchsia-700">Active (50+)</div>
+            <div className="text-[10px] font-semibold text-fuchsia-700">Active Today</div>
             <div className="text-base font-extrabold font-mono tabular-nums text-fuchsia-950 mt-0.5">
               {analytics.activeUsersToday.length}
             </div>
@@ -216,9 +225,6 @@ export function AdminPanel() {
           />
 
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="lg:hidden w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center text-white shrink-0 shadow-sm">
-              <Shield className="w-4 h-4" />
-            </div>
             <div className="min-w-0">
               <div className="text-sm sm:text-base font-extrabold bg-gradient-to-r from-violet-700 via-fuchsia-700 to-indigo-700 bg-clip-text text-transparent truncate">
                 {currentNav.label}
@@ -230,6 +236,37 @@ export function AdminPanel() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Currency switcher"
+              title={`Switch currency between INR (₹) and USD ($ · $1 = ₹${USD_TO_INR_RATE})`}
+              className="inline-flex items-center p-0.5 rounded-xl bg-violet-50 border border-violet-200 shadow-2xs shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => setCurrency('INR')}
+                aria-pressed={currency === 'INR'}
+                className={`px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-extrabold rounded-[9px] transition-all whitespace-nowrap ${
+                  currency === 'INR'
+                    ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-violet-900'
+                }`}
+              >
+                ₹<span className="hidden sm:inline ml-0.5">INR</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrency('USD')}
+                aria-pressed={currency === 'USD'}
+                className={`px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-extrabold rounded-[9px] transition-all whitespace-nowrap ${
+                  currency === 'USD'
+                    ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-emerald-800'
+                }`}
+              >
+                $<span className="hidden sm:inline ml-0.5">USD</span>
+              </button>
+            </div>
             <motion.button
               type="button"
               whileHover={{ y: -1, scale: 1.02 }}

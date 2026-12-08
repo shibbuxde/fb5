@@ -38,11 +38,16 @@
         "plan100WeeklyCommission": { "type": "number" },
         "plan150WeeklyCommission": { "type": "number" },
         "perLinkAmount": { "type": "number" },
+        "affiliateCommissionPercent": { "type": "number" },
         "minWithdrawalLimit": { "type": "number" },
         "weeklyPayoutDay": { "type": "string", "maxLength": 30 },
         "weeklyPayoutTime": { "type": "string", "maxLength": 40 },
         "workDurationDays": { "type": "number" },
         "workInstructionsGlobal": { "type": "string", "maxLength": 5000 },
+        "workMaterialTelegram": { "type": "string", "maxLength": 100 },
+        "customerSupportTelegram": { "type": "string", "maxLength": 100 },
+        "telegramCardsConfig": { "type": "object" },
+        "planCardConfig": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["trainingTitle", "trainingPrice", "plan50MonthlySalary", "plan100MonthlySalary", "plan150MonthlySalary", "minWithdrawalLimit"]
@@ -126,7 +131,7 @@
     },
     "PlanPurchase": {
       "title": "PlanPurchase",
-      "description": "User enrollment in a 50, 100, or 150 Facebook Pages work plan.",
+      "description": "User enrollment in the single Unlimited Links Facebook Pages work plan.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128 },
@@ -151,7 +156,7 @@
     },
     "FacebookPageLink": {
       "title": "FacebookPageLink",
-      "description": "Individual Facebook Page link submitted under a user's work plan.",
+      "description": "Individual Facebook Page or Facebook ID link submitted under a user's work plan (up to 300 per section).",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128 },
@@ -160,6 +165,7 @@
         "planPurchaseId": { "type": "string", "maxLength": 128 },
         "planPages": { "type": "number" },
         "slotIndex": { "type": "number" },
+        "linkCategory": { "type": "string", "enum": ["facebook_page", "facebook_id"] },
         "rawUrl": { "type": "string", "maxLength": 600 },
         "normalizedUrl": { "type": "string", "maxLength": 300 },
         "canonicalKey": { "type": "string", "maxLength": 128 },
@@ -170,6 +176,7 @@
         "rejectionReason": { "type": "string", "maxLength": 400 },
         "lastWorkDate": { "type": "string", "maxLength": 40 },
         "totalApprovedTasks": { "type": "number" },
+        "commissionCredited": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -177,12 +184,13 @@
     },
     "GlobalFacebookPageLock": {
       "title": "GlobalFacebookPageLock",
-      "description": "Database-level global uniqueness lock keyed by canonical Facebook Page identifier.",
+      "description": "Database-level global uniqueness lock keyed by canonical Facebook Page or Facebook ID identifier.",
       "type": "object",
       "properties": {
         "canonicalKey": { "type": "string", "maxLength": 128 },
         "normalizedUrl": { "type": "string", "maxLength": 300 },
         "rawUrl": { "type": "string", "maxLength": 600 },
+        "linkCategory": { "type": "string", "enum": ["facebook_page", "facebook_id"] },
         "ownerUserId": { "type": "string", "maxLength": 128 },
         "ownerUserCode": { "type": "string", "maxLength": 32 },
         "ownerName": { "type": "string", "maxLength": 120 },

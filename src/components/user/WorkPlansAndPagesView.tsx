@@ -1,14 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
+  FileText,
   Link2,
   Play,
+  Plus,
   Search,
   Send,
   ShieldAlert,
-  Upload,
+  Tag,
+  UserCircle2,
   Video,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -20,14 +25,17 @@ import {
 } from '../../lib/firestoreService';
 import {
   canonicalizeFacebookUrl,
+  DUPLICATE_FB_ERROR_MESSAGE,
   formatINR,
   formatTimestamp,
+  getLinkApprovalBadge,
   getPerLinkAmount,
-  getPlanConfig,
+  getSinglePlanConfig,
+  MAX_LINKS_PER_SECTION,
   validateFacebookProofUrl,
 } from '../../lib/utils';
-import type { FacebookPageStatus, PlanPagesCount } from '../../types';
-import { EmptyState, LinkAmountStatus, PaymentQrModal, StatusText } from '../CommonUI';
+import type { FacebookLinkCategory, FacebookPageStatus } from '../../types';
+import { EmptyState, LinkAmountStatus, StatusText } from '../CommonUI';
 
 const ALL_PAGE_STATUSES: FacebookPageStatus[] = [
   'Pending Approval',
@@ -47,24 +55,43 @@ export function WorkPlansView() {
     myPages,
     dailyInstructions,
     mySubmissions,
+    setUserView,
     pushToast,
   } = useApp();
 
-  const [selectedPlanToBuy, setSelectedPlanToBuy] = useState<PlanPagesCount | null>(null);
   const [enrolling, setEnrolling] = useState(false);
 
-  // Per-slot URL input drafts
-  const [slotInputs, setSlotInputs] = useState<Record<number, string>>({});
-  const [slotErrors, setSlotErrors] = useState<Record<number, string>>({});
-  const [submittingSlot, setSubmittingSlot] = useState<number | null>(null);
+  // Two sections only: Facebook Pages (with assigned keyword) & Facebook ID (no keyword), up to 300 boxes each
+  const [activeSection, setActiveSection] = useState<FacebookLinkCategory>('facebook_page');
+  const [slotInputs, setSlotInputs] = useState<Record<string, string>>({});
+  const [slotErrors, setSlotErrors] = useState<Record<string, string>>({});
+  const [submittingSlotKey, setSubmittingSlotKey] = useState<string | null>(null);
   const [globalDuplicateBanner, setGlobalDuplicateBanner] = useState('');
-  const [visibleSlotPage, setVisibleSlotPage] = useState(1); // Paginate slots in clean blocks of 25
+  const [sectionBoxCounts, setSectionBoxCounts] = useState<Record<FacebookLinkCategory, number>>({
+    facebook_page: 10,
+    facebook_id: 10,
+  });
+  const [copiedSlotNameKey, setCopiedSlotNameKey] = useState<string | null>(null);
 
-  // Bulk upload assist
-  const [bulkMode, setBulkMode] = useState(false);
-  const [bulkText, setBulkText] = useState('');
-  const [bulkRunning, setBulkRunning] = useState(false);
-  const [bulkSummary, setBulkSummary] = useState<{ added: number; errors: string[] } | null>(null);
+  const handleCopySlotName = async (slotKey: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(label);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = label;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopiedSlotNameKey(slotKey);
+    pushToast('info', 'Copied!', label);
+    window.setTimeout(() => {
+      setCopiedSlotNameKey((prev) => (prev === slotKey ? null : prev));
+    }, 1500);
+  };
 
   // Start work & daily submission state
   const [startingWork, setStartingWork] = useState(false);
@@ -74,151 +101,177 @@ export function WorkPlansView() {
   const [proofNotes, setProofNotes] = useState('');
   const [submittingProof, setSubmittingProof] = useState(false);
 
-  if (!userProfile) return null;
-
   const activePlan =
-    planPurchases.find((p) => p.id === userProfile.activePlanPurchaseId) ||
+    planPurchases.find((p) => p.id === userProfile?.activePlanPurchaseId) ||
     planPurchases.find((p) => p.paymentStatus === 'approved') ||
     planPurchases[0] ||
     null;
 
-  const planPages = useMemo(
+  const planAllLinks = useMemo(
     () =>
       activePlan
-        ? myPages.filter((p) => p.planPurchaseId === activePlan.id)
+        ? myPages
+            .filter((p) => p.planPurchaseId === activePlan.id)
+            .sort((a, b) => a.slotIndex - b.slotIndex)
         : [],
     [activePlan, myPages],
   );
 
-  const pageBySlot = useMemo(() => {
-    const map = new Map<number, (typeof planPages)[number]>();
-    planPages.forEach((p) => map.set(p.slotIndex, p));
-    return map;
-  }, [planPages]);
+  const pageSectionLinks = useMemo(
+    () => planAllLinks.filter((p) => (p.linkCategory || 'facebook_page') === 'facebook_page'),
+    [planAllLinks],
+  );
 
-  const approvedWorkPages = planPages.filter(
+  const idSectionLinks = useMemo(
+    () => planAllLinks.filter((p) => p.linkCategory === 'facebook_id'),
+    [planAllLinks],
+  );
+
+  const activeSectionLinks =
+    activeSection === 'facebook_id' ? idSectionLinks : pageSectionLinks;
+
+  const pageBySlot = useMemo(() => {
+    const map = new Map<number, (typeof activeSectionLinks)[number]>();
+    activeSectionLinks.forEach((p) => map.set(p.slotIndex, p));
+    return map;
+  }, [activeSectionLinks]);
+
+  const submittedCanonicalKeys = useMemo(() => {
+    const keys = new Set<string>();
+    myPages.forEach((p) => {
+      if (p.canonicalKey) keys.add(p.canonicalKey);
+    });
+    return keys;
+  }, [myPages]);
+
+  const draftCanonicalKeysBySlot = useMemo(() => {
+    const map = new Map<string, string>();
+    Object.entries(slotInputs).forEach(([slotKey, value]) => {
+      const trimmed = (value || '').trim();
+      if (!trimmed) return;
+      const check = canonicalizeFacebookUrl(trimmed);
+      if (check.valid && check.canonicalKey) {
+        map.set(slotKey, check.canonicalKey);
+      }
+    });
+    return map;
+  }, [slotInputs]);
+
+  const highestOccupiedSlot = useMemo(
+    () => activeSectionLinks.reduce((max, p) => Math.max(max, p.slotIndex), 0),
+    [activeSectionLinks],
+  );
+
+  if (!userProfile) return null;
+
+  const approvedWorkPages = planAllLinks.filter(
     (p) => p.status === 'Approved' || p.status === 'Work Active',
   );
 
-  const planCards = ([50, 100, 150] as PlanPagesCount[]).map((cnt) =>
-    getPlanConfig(settings, cnt),
-  );
+  const singlePlan = getSinglePlanConfig(settings);
+  const perLinkRate = getPerLinkAmount(settings);
 
-  const handlePlanSelect = async (pagesCount: PlanPagesCount) => {
-    const cfg = getPlanConfig(settings, pagesCount);
-    if (cfg.price <= 0) {
-      setEnrolling(true);
-      try {
-        await enrollWorkPlan(userProfile, settings, pagesCount, '', '');
-        pushToast(
-          'success',
-          `${pagesCount} Pages Plan Activated`,
-          `Upload all ${pagesCount} unique Facebook Page links to unlock the Start Work button.`,
-        );
-      } catch (err) {
-        pushToast(
-          'error',
-          'Activation Failed',
-          err instanceof Error ? err.message : 'Unable to activate plan.',
-        );
-      } finally {
-        setEnrolling(false);
-      }
-    } else {
-      setSelectedPlanToBuy(pagesCount);
+  const handlePlanSelect = async () => {
+    if (singlePlan.price > 0) {
+      setUserView('payment');
+      return;
     }
-  };
 
-  const handlePlanQrSubmit = async (utrNumber: string, receiptUrl: string) => {
-    if (!selectedPlanToBuy) return;
     setEnrolling(true);
     try {
-      await enrollWorkPlan(userProfile, settings, selectedPlanToBuy, utrNumber, receiptUrl);
-      setSelectedPlanToBuy(null);
+      await enrollWorkPlan(userProfile, settings, 50, '', '');
       pushToast(
         'success',
-        'Plan Payment Submitted',
-        'Admin will verify your payment and activate your work plan.',
+        'Work Plan Activated',
+        'Submit up to 300 Facebook Pages and 300 Facebook ID links below to start work.',
       );
     } catch (err) {
       pushToast(
         'error',
-        'Submission Failed',
-        err instanceof Error ? err.message : 'Could not submit plan payment.',
+        'Activation Failed',
+        err instanceof Error ? err.message : 'Unable to activate plan.',
       );
     } finally {
       setEnrolling(false);
     }
   };
 
-  const handleSlotSubmit = async (slotIndex: number) => {
+  const handleAddBoxes = (count: number) => {
+    setSectionBoxCounts((prev) => {
+      const current = Math.max(prev[activeSection], highestOccupiedSlot, 10);
+      const next = Math.min(MAX_LINKS_PER_SECTION, current + count);
+      return { ...prev, [activeSection]: next };
+    });
+  };
+
+  const handleSlotSubmit = async (section: FacebookLinkCategory, slotIndex: number) => {
     if (!activePlan) return;
-    const raw = (slotInputs[slotIndex] || '').trim();
-    setSubmittingSlot(slotIndex);
+    const key = `${section}:${slotIndex}`;
+    const raw = (slotInputs[key] || '').trim();
+    if (!raw) return;
+    const sectionTitle = section === 'facebook_id' ? 'Facebook ID' : 'Facebook Page';
+
+    const localParsed = canonicalizeFacebookUrl(raw);
+    if (!localParsed.valid) {
+      const errMsg = localParsed.error || `Invalid ${sectionTitle} URL.`;
+      setSlotErrors((prev) => ({ ...prev, [key]: errMsg }));
+      pushToast('error', `${sectionTitle} #${slotIndex} Invalid`, errMsg);
+      return;
+    }
+
+    if (submittedCanonicalKeys.has(localParsed.canonicalKey)) {
+      setSlotErrors((prev) => ({ ...prev, [key]: DUPLICATE_FB_ERROR_MESSAGE }));
+      setGlobalDuplicateBanner(DUPLICATE_FB_ERROR_MESSAGE);
+      pushToast('error', 'Duplicate Link Blocked', DUPLICATE_FB_ERROR_MESSAGE);
+      return;
+    }
+
+    const duplicatedInOtherBox = Array.from(draftCanonicalKeysBySlot.entries()).some(
+      ([otherKey, otherCanonical]) => otherKey !== key && otherCanonical === localParsed.canonicalKey,
+    );
+    if (duplicatedInOtherBox) {
+      const msg =
+        'Ye link aapne kisi dusre box me pehle hi daal rakhi hai, kripya koi aur link daalein.';
+      setSlotErrors((prev) => ({ ...prev, [key]: msg }));
+      setGlobalDuplicateBanner(msg);
+      pushToast('error', 'Duplicate Link Blocked', msg);
+      return;
+    }
+
+    setSubmittingSlotKey(key);
     setGlobalDuplicateBanner('');
-    setSlotErrors((prev) => ({ ...prev, [slotIndex]: '' }));
+    setSlotErrors((prev) => ({ ...prev, [key]: '' }));
 
     try {
-      const result = await submitFacebookPageLinkAtomic(userProfile, activePlan, slotIndex, raw);
+      const result = await submitFacebookPageLinkAtomic(
+        userProfile,
+        activePlan,
+        slotIndex,
+        raw,
+        section,
+      );
       if (!result.success) {
-        setSlotErrors((prev) => ({ ...prev, [slotIndex]: result.error }));
-        if (result.error.includes('Duplicate links are not allowed')) {
+        setSlotErrors((prev) => ({ ...prev, [key]: result.error }));
+        if (result.isDuplicate) {
           setGlobalDuplicateBanner(result.error);
+          pushToast('error', 'Duplicate Link Blocked', result.error);
+        } else {
+          pushToast('error', `${sectionTitle} #${slotIndex} Rejected`, result.error);
         }
-        pushToast('error', `Slot #${slotIndex} Rejected`, result.error);
       } else {
-        setSlotInputs((prev) => ({ ...prev, [slotIndex]: '' }));
-        pushToast('success', `Slot #${slotIndex} Submitted`, 'Link registered globally and queued for Admin review.');
+        setSlotInputs((prev) => ({ ...prev, [key]: '' }));
+        pushToast(
+          'success',
+          `${sectionTitle} #${slotIndex} Submitted`,
+          'Link registered globally and queued for Admin review.',
+        );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Submission error.';
-      setSlotErrors((prev) => ({ ...prev, [slotIndex]: msg }));
+      setSlotErrors((prev) => ({ ...prev, [key]: msg }));
       pushToast('error', 'Error', msg);
     } finally {
-      setSubmittingSlot(null);
-    }
-  };
-
-  const handleBulkSubmit = async () => {
-    if (!activePlan) return;
-    const lines = bulkText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length === 0) return;
-
-    setBulkRunning(true);
-    setGlobalDuplicateBanner('');
-    const errors: string[] = [];
-    let added = 0;
-
-    // Find open slots sequentially
-    const openSlots: number[] = [];
-    for (let s = 1; s <= activePlan.planPages; s++) {
-      if (!pageBySlot.has(s)) openSlots.push(s);
-    }
-
-    for (let i = 0; i < lines.length && i < openSlots.length; i++) {
-      const slot = openSlots[i];
-      const url = lines[i];
-      const res = await submitFacebookPageLinkAtomic(userProfile, activePlan, slot, url);
-      if (res.success) {
-        added++;
-      } else {
-        errors.push(`Line ${i + 1} (${url.slice(0, 40)}): ${res.error}`);
-        if (res.error.includes('Duplicate links are not allowed')) {
-          setGlobalDuplicateBanner(res.error);
-        }
-      }
-    }
-
-    setBulkSummary({ added, errors });
-    setBulkRunning(false);
-    if (added > 0) {
-      setBulkText('');
-      pushToast('success', `Submitted ${added} Unique Links`, errors.length ? `${errors.length} links skipped due to validation/duplicates.` : 'All links registered globally.');
-    } else if (errors.length > 0) {
-      pushToast('error', 'Links Rejected', errors[0]);
+      setSubmittingSlotKey(null);
     }
   };
 
@@ -227,12 +280,12 @@ export function WorkPlansView() {
     setStartingWork(true);
     try {
       await startWorkOnPlan(userProfile, activePlan);
-      pushToast('success', 'Work Started!', `Your ${activePlan.planPages} Pages work cycle is now live.`);
+      pushToast('success', 'Work Started!', 'Your work cycle is now live.');
     } catch (err) {
       pushToast(
         'error',
         'Cannot Start Work Yet',
-        err instanceof Error ? err.message : 'Upload all required links first.',
+        err instanceof Error ? err.message : 'Submit at least 1 Facebook link first.',
       );
     } finally {
       setStartingWork(false);
@@ -241,7 +294,7 @@ export function WorkPlansView() {
 
   const handleSubmitProof = async (e: React.FormEvent) => {
     e.preventDefault();
-    const page = planPages.find((p) => p.id === proofPageId);
+    const page = planAllLinks.find((p) => p.id === proofPageId);
     const instruction = dailyInstructions.find((ins) => ins.id === proofInstructionId) || dailyInstructions[0];
     if (!page) {
       pushToast('error', 'Select a Page', 'Choose an approved/active Facebook page first.');
@@ -269,120 +322,101 @@ export function WorkPlansView() {
     }
   };
 
-  const slotsPerPage = 25;
-  const totalSlotPages = activePlan ? Math.ceil(activePlan.planPages / slotsPerPage) : 1;
-  const startSlot = (visibleSlotPage - 1) * slotsPerPage + 1;
-  const endSlot = activePlan ? Math.min(activePlan.planPages, visibleSlotPage * slotsPerPage) : 0;
-
-  const allLinksUploaded = Boolean(
-    activePlan && planPages.length >= activePlan.planPages,
+  const totalVisibleBoxes = Math.min(
+    MAX_LINKS_PER_SECTION,
+    Math.max(sectionBoxCounts[activeSection], highestOccupiedSlot, 10),
   );
+  const isCurrentActive = Boolean(activePlan && activePlan.paymentStatus !== 'rejected');
 
   return (
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Facebook Page Work Plans
+          {singlePlan.card.planTitle}
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          Select a 50, 100, or 150 Facebook Pages plan. Upload all unique page links for your chosen
-          plan to unlock the Start Work button.
+          Sirf ek hi plan hai — one-time payment ke baad aap unlimited unique Facebook Page links
+          submit karke apna daily work start kar sakte hain.
         </p>
       </div>
 
-      {/* 3 Work Plan Cards */}
-      <div className="grid md:grid-cols-3 gap-5">
-        {planCards.map((plan) => {
-          const isCurrent = activePlan?.planPages === plan.pages && activePlan.paymentStatus !== 'rejected';
-          return (
-            <div
-              key={plan.pages}
-              className={`bg-white border rounded-xl p-6 flex flex-col justify-between gap-6 ${
-                isCurrent ? 'border-violet-600 ring-1 ring-violet-600' : 'border-slate-200'
-              }`}
-            >
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-violet-700">{plan.subtitle}</span>
-                  {isCurrent ? <StatusText status={activePlan?.paymentStatus === 'approved' ? 'Active' : 'Pending'} /> : null}
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900">{plan.title}</h2>
-                  <div className="mt-2 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold font-mono tabular-nums text-slate-900">
-                      {formatINR(plan.monthlySalary)}
-                    </span>
-                    <span className="text-xs text-slate-500">/ month potential</span>
-                  </div>
-                </div>
-
-                <div className="space-y-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
-                  <div className="flex items-center justify-between">
-                    <span>Required Unique FB Pages</span>
-                    <span className="font-mono font-semibold text-slate-900">{plan.pages} Pages</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Full-Active Weekly Salary</span>
-                    <span className="font-mono font-semibold text-slate-900">
-                      {formatINR(plan.maxWeeklySalary)}/wk
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Affiliate Weekly Commission</span>
-                    <span className="font-mono font-semibold text-emerald-700">
-                      {formatINR(plan.weeklyCommission)}/wk
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Plan Enrollment Fee</span>
-                    <span className="font-mono font-semibold text-slate-900">
-                      {plan.price > 0 ? formatINR(plan.price) : 'Included (₹0)'}
-                    </span>
-                  </div>
-                </div>
+      {/* Single Work Plan Card */}
+      <div className="bg-white border border-violet-300 ring-1 ring-violet-500/20 rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-xs">
+        <div className="space-y-3 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-violet-700">{singlePlan.card.badgeText}</span>
+            {isCurrentActive ? (
+              <StatusText status={activePlan?.paymentStatus === 'approved' ? 'Active' : 'Pending'} />
+            ) : null}
+          </div>
+          <h2 className="text-xl font-extrabold text-slate-900">{singlePlan.card.planTitle}</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+              <div className="text-slate-500">{singlePlan.card.feeCardLabel}</div>
+              <div className="font-mono font-bold text-indigo-700 text-base mt-0.5">
+                {singlePlan.price > 0 ? formatINR(singlePlan.price) : singlePlan.card.feeCardFreeText}
               </div>
-
-              <button
-                type="button"
-                disabled={enrolling || Boolean(activePlan && activePlan.paymentStatus !== 'rejected')}
-                onClick={() => handlePlanSelect(plan.pages)}
-                className={`w-full py-2.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                  isCurrent
-                    ? 'bg-violet-50 text-violet-800 cursor-default'
-                    : 'bg-violet-700 hover:bg-violet-800 text-white disabled:opacity-50'
-                }`}
-              >
-                {isCurrent
-                  ? 'Selected Plan'
-                  : plan.price > 0
-                    ? `Purchase ${plan.pages} Pages Plan`
-                    : `Activate ${plan.pages} Pages Plan`}
-              </button>
             </div>
-          );
-        })}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+              <div className="text-slate-500">{singlePlan.card.linksCardLabel}</div>
+              <div className="font-bold text-fuchsia-700 text-base mt-0.5">
+                {singlePlan.card.linksCardValue}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+              <div className="text-slate-500">{singlePlan.card.perLinkCardLabel}</div>
+              <div className="font-mono font-bold text-slate-900 text-base mt-0.5">
+                {formatINR(perLinkRate)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+              <div className="text-slate-500">{singlePlan.card.affiliateCardLabel}</div>
+              <div className="font-mono font-bold text-emerald-700 text-base mt-0.5">
+                {singlePlan.affiliateCommissionPercent}% ({formatINR(singlePlan.perApprovedPageCommission)}/pg)
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={enrolling || isCurrentActive}
+          onClick={handlePlanSelect}
+          className={`px-6 py-3 text-sm font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
+            isCurrentActive
+              ? 'bg-violet-50 text-violet-800 cursor-default'
+              : 'bg-violet-700 hover:bg-violet-800 text-white disabled:opacity-50'
+          }`}
+        >
+          {isCurrentActive
+            ? activePlan?.paymentStatus === 'pending'
+              ? singlePlan.card.pendingBadgeText
+              : singlePlan.card.activeBadgeText
+            : singlePlan.price > 0
+              ? singlePlan.card.activatePaidButtonText.replace(/\{fee\}/g, formatINR(singlePlan.price))
+              : singlePlan.card.activateFreeButtonText}
+        </button>
       </div>
 
-      {/* Active Plan Link Uploader & Strict Upload-Before-Start Gate */}
+      {/* Active Plan Two-Section Link Uploader (Facebook Pages + Facebook ID, up to 300 each) */}
       {activePlan ? (
         <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
             <div>
               <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span className="font-semibold text-violet-700">
-                  {activePlan.planPages} Pages Work Plan
-                </span>
+                <span className="font-semibold text-violet-700">Two-Section Link Submission</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono">
-                  Uploaded: {planPages.length} / {activePlan.planPages}
+                  Pages: {pageSectionLinks.length}/{MAX_LINKS_PER_SECTION} · IDs:{' '}
+                  {idSectionLinks.length}/{MAX_LINKS_PER_SECTION}
                 </span>
               </div>
               <h2 className="text-lg font-bold text-slate-900 mt-1">
-                Submit Your {activePlan.planPages} Unique Facebook Page Links
+                Submit Links — Facebook Pages &amp; Facebook ID
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Every Facebook Page URL is checked globally at the database level. Duplicate links
-                across any user account are strictly blocked.
+                Dono sections me 300-300 links tak boxes add karke submit karein. Assigned keyword
+                sirf Facebook Pages section me lagu hota hai.
               </p>
             </div>
 
@@ -394,8 +428,7 @@ export function WorkPlansView() {
                   <CheckCircle2 className="w-4 h-4" />
                   Work Cycle Active ({activePlan.currentWeekKey})
                 </span>
-              ) : allLinksUploaded ? (
-                /* STRICT REQUIREMENT: Start Work button ONLY appears once all 50/100/150 links are uploaded */
+              ) : planAllLinks.length >= 1 ? (
                 <button
                   type="button"
                   disabled={startingWork}
@@ -407,11 +440,7 @@ export function WorkPlansView() {
                 </button>
               ) : (
                 <div className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2">
-                  Upload remaining{' '}
-                  <span className="font-mono font-bold">
-                    {activePlan.planPages - planPages.length}
-                  </span>{' '}
-                  Facebook page links to unlock the Start Work button
+                  Submit at least 1 link to unlock Start Work
                 </div>
               )}
             </div>
@@ -424,197 +453,306 @@ export function WorkPlansView() {
             </div>
           ) : null}
 
-          {/* Mode Toggle + Slot Pagination */}
           {activePlan.paymentStatus === 'approved' ? (
             <>
+              {/* ONLY TWO SECTIONS SWITCHER */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
                   <button
                     type="button"
-                    onClick={() => setBulkMode(false)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                      !bulkMode ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    onClick={() => setActiveSection('facebook_page')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg transition-colors ${
+                      activeSection === 'facebook_page'
+                        ? 'bg-violet-700 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
                     }`}
                   >
-                    Individual Input Fields (1–{activePlan.planPages})
+                    <FileText className="w-3.5 h-3.5" />
+                    Facebook Pages ({pageSectionLinks.length}/{MAX_LINKS_PER_SECTION})
                   </button>
                   <button
                     type="button"
-                    onClick={() => setBulkMode(true)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                      bulkMode ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    onClick={() => setActiveSection('facebook_id')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg transition-colors ${
+                      activeSection === 'facebook_id'
+                        ? 'bg-cyan-700 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
                     }`}
                   >
-                    Bulk Paste Assistant
+                    <UserCircle2 className="w-3.5 h-3.5" />
+                    Facebook ID ({idSectionLinks.length}/{MAX_LINKS_PER_SECTION})
                   </button>
                 </div>
 
-                {!bulkMode ? (
-                  <div className="flex items-center gap-1.5">
-                    {Array.from({ length: totalSlotPages }, (_, idx) => idx + 1).map((pg) => (
-                      <button
-                        key={pg}
-                        type="button"
-                        onClick={() => setVisibleSlotPage(pg)}
-                        className={`px-2.5 py-1 text-xs font-mono font-semibold rounded-md border transition-colors ${
-                          visibleSlotPage === pg
-                            ? 'bg-violet-700 text-white border-violet-700'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {(pg - 1) * slotsPerPage + 1}–{Math.min(activePlan.planPages, pg * slotsPerPage)}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-mono font-bold text-slate-500">
+                    Boxes: {totalVisibleBoxes}/{MAX_LINKS_PER_SECTION}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={totalVisibleBoxes >= MAX_LINKS_PER_SECTION}
+                    onClick={() => handleAddBoxes(1)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-violet-700 bg-violet-50 hover:bg-violet-100 disabled:opacity-45 border border-violet-200 rounded-lg transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Box
+                  </button>
+                  <button
+                    type="button"
+                    disabled={totalVisibleBoxes >= MAX_LINKS_PER_SECTION}
+                    onClick={() => handleAddBoxes(10)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-45 rounded-lg transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add 10 Boxes
+                  </button>
+                </div>
               </div>
 
-              {bulkMode ? (
-                <div className="space-y-4">
-                  <p className="text-xs text-slate-600">
-                    Paste up to {activePlan.planPages - planPages.length} Facebook Page URLs (one
-                    URL per line). Each URL will be normalized and verified against the global
-                    duplicate database automatically.
-                  </p>
-                  <textarea
-                    rows={8}
-                    value={bulkText}
-                    onChange={(e) => setBulkText(e.target.value)}
-                    placeholder={`https://www.facebook.com/yourpage1\nhttps://www.facebook.com/yourpage2\nhttps://www.facebook.com/profile.php?id=100083412345`}
-                    className="w-full p-3.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600"
-                  />
-                  <div className="flex items-center justify-between gap-4">
+              {/* Assigned Keyword Banner ONLY for Facebook Pages section */}
+              {activeSection === 'facebook_page' ? (
+                <div className="rounded-xl bg-fuchsia-50 border border-fuchsia-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Tag className="w-4 h-4 text-fuchsia-700 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-fuchsia-700">
+                        Assigned Keyword / Page Name (For Facebook Pages Only)
+                      </div>
+                      <div className="text-sm font-extrabold text-violet-950 truncate">
+                        {userProfile.assignedPageName || 'Pending Auto-Assignment by Admin'}
+                      </div>
+                    </div>
+                  </div>
+                  {userProfile.assignedPageName ? (
                     <button
                       type="button"
-                      disabled={bulkRunning || !bulkText.trim()}
-                      onClick={handleBulkSubmit}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg transition-colors"
+                      onClick={() => {
+                        navigator.clipboard.writeText(userProfile.assignedPageName || '');
+                        pushToast('info', 'Copied Assigned Keyword', userProfile.assignedPageName || '');
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-fuchsia-600 hover:bg-fuchsia-700 rounded-lg"
                     >
-                      <Upload className="w-4 h-4" />
-                      {bulkRunning ? 'Checking Global Registry & Uploading...' : 'Validate & Upload Links'}
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy Keyword
                     </button>
-                  </div>
-                  {bulkSummary ? (
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2 text-xs">
-                      <div className="font-semibold text-emerald-700">
-                        Successfully registered: {bulkSummary.added} unique Facebook pages.
-                      </div>
-                      {bulkSummary.errors.length > 0 ? (
-                        <div className="space-y-1 text-rose-700">
-                          <div className="font-semibold">
-                            Blocked / Invalid ({bulkSummary.errors.length}):
-                          </div>
-                          {bulkSummary.errors.slice(0, 10).map((err, i) => (
-                            <div key={i}>{err}</div>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
                   ) : null}
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  {Array.from({ length: endSlot - startSlot + 1 }, (_, i) => startSlot + i).map(
-                    (slotNum) => {
-                      const existing = pageBySlot.get(slotNum);
-                      const draftVal = slotInputs[slotNum] || '';
-                      const liveCheck = draftVal.trim() ? canonicalizeFacebookUrl(draftVal) : null;
-                      const slotErr =
-                        slotErrors[slotNum] ||
-                        (liveCheck && !liveCheck.valid ? liveCheck.error || '' : '');
-                      return (
-                        <div
-                          key={slotNum}
-                          className="border border-slate-200 rounded-lg p-3 bg-slate-50/50 space-y-2"
-                        >
-                          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="text-xs font-mono font-bold text-slate-500 w-16 shrink-0">
-                                Page #{String(slotNum).padStart(3, '0')}
-                              </div>
-                              {userProfile.assignedPageName ? (
-                                <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-extrabold text-fuchsia-800 bg-fuchsia-50 border border-fuchsia-200 rounded-md max-w-[150px] truncate">
-                                  {userProfile.assignedPageName}
-                                </span>
-                              ) : null}
-                            </div>
-                            {existing ? (
-                              <div className="flex-1 flex flex-wrap items-center justify-between gap-2 min-w-0">
-                                <a
-                                  href={existing.rawUrl.startsWith('http') ? existing.rawUrl : `https://${existing.rawUrl}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-xs font-mono text-violet-700 hover:underline truncate flex items-center gap-1.5"
-                                >
-                                  <Link2 className="w-3.5 h-3.5 shrink-0" />
-                                  <span className="truncate">{existing.rawUrl}</span>
-                                </a>
-                                <LinkAmountStatus
-                                  amount={getPerLinkAmount(settings)}
-                                  status={existing.status}
-                                  compact
-                                />
-                              </div>
-                            ) : (
-                              <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
-                                <input
-                                  type="url"
-                                  value={draftVal}
-                                  onChange={(e) => {
-                                    setSlotInputs((prev) => ({
-                                      ...prev,
-                                      [slotNum]: e.target.value,
-                                    }));
-                                    if (slotErrors[slotNum]) {
-                                      setSlotErrors((prev) => ({ ...prev, [slotNum]: '' }));
-                                    }
-                                  }}
-                                  placeholder="https://www.facebook.com/your-page-name (Facebook links only)"
-                                  className={`flex-1 px-3 py-2 text-xs font-mono bg-white border rounded-lg focus:outline-none focus:ring-2 ${
-                                    liveCheck && !liveCheck.valid
-                                      ? 'border-rose-400 focus:ring-rose-500'
-                                      : 'border-slate-300 focus:ring-violet-600'
-                                  }`}
-                                />
-                                <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                                  <LinkAmountStatus
-                                    amount={getPerLinkAmount(settings)}
-                                    status="Pending Approval"
-                                    compact
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      submittingSlot === slotNum ||
-                                      !draftVal.trim() ||
-                                      Boolean(liveCheck && !liveCheck.valid)
-                                    }
-                                    onClick={() => handleSlotSubmit(slotNum)}
-                                    className="px-4 py-2 text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                                  >
-                                    {submittingSlot === slotNum ? 'Checking...' : 'Submit Link'}
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                          {slotErr ? (
-                            <div className="flex items-start gap-1.5 text-xs text-rose-700 pl-0 sm:pl-19">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                              <span>{slotErr}</span>
-                            </div>
-                          ) : null}
-                          {existing?.rejectionReason ? (
-                            <div className="text-xs text-rose-700 pl-0 sm:pl-19">
-                              Rejection Reason: {existing.rejectionReason}
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    },
-                  )}
+                <div className="rounded-xl bg-cyan-50 border border-cyan-200 px-4 py-3 text-xs text-cyan-950">
+                  <span className="font-bold">Facebook ID Section (Max {MAX_LINKS_PER_SECTION}):</span>{' '}
+                  Yahan sirf Facebook ID / Profile links submit karein — koi keyword assign nahi
+                  hota.
                 </div>
               )}
+
+              {/* Numbered Addable Link Boxes (up to 300 per section) */}
+              <div className="space-y-2.5">
+                {Array.from({ length: totalVisibleBoxes }, (_, i) => i + 1).map((slotNum) => {
+                  const key = `${activeSection}:${slotNum}`;
+                  const existing = pageBySlot.get(slotNum);
+                  const draftVal = slotInputs[key] || '';
+                  const liveCheck = draftVal.trim() ? canonicalizeFacebookUrl(draftVal) : null;
+                  const isLiveAlreadySubmitted = Boolean(
+                    liveCheck?.valid && submittedCanonicalKeys.has(liveCheck.canonicalKey),
+                  );
+                  const isLiveDuplicateDraft = Boolean(
+                    liveCheck?.valid &&
+                      !isLiveAlreadySubmitted &&
+                      Array.from(draftCanonicalKeysBySlot.entries()).some(
+                        ([otherKey, otherCanonical]) =>
+                          otherKey !== key && otherCanonical === liveCheck.canonicalKey,
+                      ),
+                  );
+                  const liveDupError = isLiveAlreadySubmitted
+                    ? DUPLICATE_FB_ERROR_MESSAGE
+                    : isLiveDuplicateDraft
+                      ? 'Ye link aapne kisi dusre box me pehle hi daal rakhi hai, kripya koi aur link daalein.'
+                      : '';
+                  const slotErr =
+                    slotErrors[key] ||
+                    liveDupError ||
+                    (liveCheck && !liveCheck.valid ? liveCheck.error || '' : '');
+                  const isPageSection = activeSection === 'facebook_page';
+
+                  const existingBadge = existing ? getLinkApprovalBadge(existing.status) : null;
+
+                  return (
+                    <div
+                      key={key}
+                      className={`border rounded-lg p-3 space-y-2 ${
+                        existingBadge?.tone === 'rejected'
+                          ? 'border-rose-200 bg-rose-50/40'
+                          : 'border-slate-200 bg-slate-50/50'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isPageSection ? (() => {
+                            const slotLabel = userProfile.assignedPageName
+                              ? `${userProfile.assignedPageName} ${slotNum}`
+                              : `Page ${slotNum}`;
+                            const isCopied = copiedSlotNameKey === key;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleCopySlotName(key, slotLabel)}
+                                title={`Click to copy "${slotLabel}"`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold rounded-md max-w-[210px] tabular-nums border transition-all cursor-pointer active:scale-95 ${
+                                  isCopied
+                                    ? 'text-emerald-800 bg-emerald-50 border-emerald-300'
+                                    : 'text-fuchsia-800 bg-fuchsia-50 border-fuchsia-200 hover:border-fuchsia-400 hover:bg-fuchsia-100'
+                                }`}
+                              >
+                                <span className="truncate">{slotLabel}</span>
+                                {isCopied ? (
+                                  <Check className="w-3 h-3 shrink-0 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3 shrink-0 text-fuchsia-500" />
+                                )}
+                              </button>
+                            );
+                          })() : (
+                            <div className="text-xs font-mono font-bold text-cyan-800 bg-cyan-50 border border-cyan-200 px-2.5 py-1 rounded-md min-w-14 text-center shrink-0 tabular-nums">
+                              ID {slotNum}
+                            </div>
+                          )}
+                        </div>
+                        {existing ? (() => {
+                          const badge = getLinkApprovalBadge(existing.status);
+                          const statusBtnClass =
+                            badge.tone === 'approved'
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : badge.tone === 'rejected'
+                                ? 'bg-rose-600 text-white border-rose-600'
+                                : 'bg-amber-500 text-white border-amber-500';
+                          return (
+                            <div className="flex-1 flex flex-wrap items-center justify-between gap-2 min-w-0">
+                              <a
+                                href={
+                                  existing.rawUrl.startsWith('http')
+                                    ? existing.rawUrl
+                                    : `https://${existing.rawUrl}`
+                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-xs font-mono text-violet-700 hover:underline truncate flex items-center gap-1.5"
+                              >
+                                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{existing.rawUrl}</span>
+                              </a>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-mono text-xs font-extrabold tabular-nums text-slate-900 bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg">
+                                  {formatINR(perLinkRate)}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled
+                                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-default ${statusBtnClass}`}
+                                >
+                                  {badge.tone === 'approved' ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  ) : null}
+                                  <span>{badge.label}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })() : (
+                          <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+                            <input
+                              type="url"
+                              value={draftVal}
+                              onChange={(e) => {
+                                setSlotInputs((prev) => ({
+                                  ...prev,
+                                  [key]: e.target.value,
+                                }));
+                                if (slotErrors[key]) {
+                                  setSlotErrors((prev) => ({ ...prev, [key]: '' }));
+                                }
+                              }}
+                              placeholder={
+                                isPageSection
+                                  ? 'https://www.facebook.com/your-page-name'
+                                  : 'https://www.facebook.com/profile.php?id=...'
+                              }
+                              className={`flex-1 px-3 py-2 text-xs font-mono border rounded-lg focus:outline-none focus:ring-2 ${
+                                (liveCheck && !liveCheck.valid) || Boolean(slotErr)
+                                  ? 'bg-rose-50/50 border-rose-400 focus:bg-white focus:ring-rose-500'
+                                  : 'bg-white border-slate-300 focus:ring-violet-600'
+                              }`}
+                            />
+                            <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                              <span className="font-mono text-xs font-extrabold tabular-nums text-slate-900 bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg">
+                                {formatINR(perLinkRate)}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={
+                                  submittingSlotKey === key ||
+                                  !draftVal.trim() ||
+                                  Boolean(liveCheck && !liveCheck.valid)
+                                }
+                                onClick={() => handleSlotSubmit(activeSection, slotNum)}
+                                className={`px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                                  isPageSection
+                                    ? 'bg-violet-700 hover:bg-violet-800'
+                                    : 'bg-cyan-700 hover:bg-cyan-800'
+                                }`}
+                              >
+                                {submittingSlotKey === key ? 'Checking...' : 'Submit Link'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      {slotErr ? (
+                        <div className="flex items-start gap-2 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 font-semibold">
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                          <span>{slotErr}</span>
+                        </div>
+                      ) : null}
+                      {existing &&
+                      (existingBadge?.tone === 'rejected' || Boolean(existing.rejectionReason)) ? (
+                        <div className="flex items-start gap-1.5 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 font-semibold">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
+                          <span>
+                            <span className="font-extrabold">Rejected Reason:</span>{' '}
+                            {existing.rejectionReason || 'Did not meet guidelines'}
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                  {totalVisibleBoxes < MAX_LINKS_PER_SECTION ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleAddBoxes(1)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-violet-700 bg-violet-50 hover:bg-violet-100 border border-violet-200 rounded-lg transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add 1 Box
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddBoxes(10)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-violet-700 hover:bg-violet-800 rounded-lg transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add 10 More Boxes ({totalVisibleBoxes}/{MAX_LINKS_PER_SECTION})
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg">
+                      Maximum {MAX_LINKS_PER_SECTION} boxes reached for this section
+                    </span>
+                  )}
+                </div>
+              </div>
             </>
           ) : null}
         </div>
@@ -668,8 +806,8 @@ export function WorkPlansView() {
         <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 className="text-base font-bold text-slate-900">Submit Daily Video Upload Proof</h2>
           <p className="text-xs text-slate-600">
-            Only approved work following Admin&apos;s official video counts toward your 7-day salary
-            verification.
+            Only approved work following Admin&apos;s official video counts toward your verified
+            earnings.
           </p>
           <form onSubmit={handleSubmitProof} className="space-y-4">
             <div>
@@ -787,18 +925,6 @@ export function WorkPlansView() {
           ) : null}
         </div>
       </div>
-
-      <PaymentQrModal
-        open={selectedPlanToBuy !== null}
-        onClose={() => setSelectedPlanToBuy(null)}
-        title={`Purchase ${selectedPlanToBuy || ''} Pages Work Plan`}
-        amount={
-          selectedPlanToBuy ? getPlanConfig(settings, selectedPlanToBuy).price : 0
-        }
-        settings={settings}
-        submitting={enrolling}
-        onSubmit={handlePlanQrSubmit}
-      />
     </div>
   );
 }
@@ -808,9 +934,12 @@ export function MyActivePagesView() {
   const perLinkRate = getPerLinkAmount(settings);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | FacebookPageStatus>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | FacebookLinkCategory>('ALL');
 
   const filtered = useMemo(() => {
     return myPages.filter((p) => {
+      const cat = p.linkCategory || 'facebook_page';
+      if (categoryFilter !== 'ALL' && cat !== categoryFilter) return false;
       if (statusFilter !== 'ALL' && p.status !== statusFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -822,16 +951,20 @@ export function MyActivePagesView() {
       }
       return true;
     });
-  }, [myPages, searchQuery, statusFilter]);
+  }, [myPages, searchQuery, statusFilter, categoryFilter]);
+
+  const pagesCount = myPages.filter((p) => (p.linkCategory || 'facebook_page') === 'facebook_page').length;
+  const idsCount = myPages.filter((p) => p.linkCategory === 'facebook_id').length;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">My Active Pages</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            My Submitted Pages &amp; IDs
+          </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Individual status tracking across all your submitted Facebook Pages. Rejected or
-            deactivated pages do not generate weekly salary.
+            Individual status tracking across your Facebook Pages and Facebook ID submissions.
           </p>
         </div>
         <button
@@ -841,6 +974,30 @@ export function MyActivePagesView() {
         >
           Manage &amp; Upload Links
         </button>
+      </div>
+
+      {/* Section Category Filter */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'ALL' as const, label: `All Links (${myPages.length})` },
+            { id: 'facebook_page' as const, label: `Facebook Pages (${pagesCount}/${MAX_LINKS_PER_SECTION})` },
+            { id: 'facebook_id' as const, label: `Facebook ID (${idsCount}/${MAX_LINKS_PER_SECTION})` },
+          ] as const
+        ).map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => setCategoryFilter(c.id)}
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors ${
+              categoryFilter === c.id
+                ? 'bg-indigo-700 text-white'
+                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {c.label}
+          </button>
+        ))}
       </div>
 
       {/* Filters */}
@@ -890,8 +1047,8 @@ export function MyActivePagesView() {
 
       {filtered.length === 0 ? (
         <EmptyState
-          title="No Facebook Pages Match This Filter"
-          description="Upload your unique Facebook Page links inside Work Plans to track approval status and daily activity here."
+          title="No Links Match This Filter"
+          description="Submit your unique Facebook Page or Facebook ID links inside Dashboard or Work Plans to track approval status here."
           actionLabel="Open Work Plans"
           onAction={() => setUserView('work-plans')}
         />
@@ -902,8 +1059,8 @@ export function MyActivePagesView() {
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                   <th className="py-3 px-4">Slot</th>
-                  <th className="py-3 px-4">Facebook Page Link</th>
-                  <th className="py-3 px-4">Plan</th>
+                  <th className="py-3 px-4">Section</th>
+                  <th className="py-3 px-4">Facebook Link</th>
                   <th className="py-3 px-4">Amount &amp; Status</th>
                   <th className="py-3 px-4 text-right">Approved Tasks</th>
                   <th className="py-3 px-4">Last Work Date</th>
@@ -911,39 +1068,52 @@ export function MyActivePagesView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {filtered.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-700">
-                      #{String(p.slotIndex).padStart(3, '0')}
-                    </td>
-                    <td className="py-3 px-4 max-w-xs">
-                      <a
-                        href={p.rawUrl.startsWith('http') ? p.rawUrl : `https://${p.rawUrl}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-mono text-violet-700 hover:underline block truncate"
-                      >
-                        {p.normalizedUrl}
-                      </a>
-                      {p.rejectionReason ? (
-                        <div className="text-[11px] text-rose-700 mt-0.5">
-                          Reason: {p.rejectionReason}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-600">{p.planPages} Pages</td>
-                    <td className="py-3 px-4">
-                      <LinkAmountStatus amount={perLinkRate} status={p.status} compact />
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
-                      {p.totalApprovedTasks || 0}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-600">{p.lastWorkDate || '—'}</td>
-                    <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
-                      {formatTimestamp(p.updatedAt)}
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map((p) => {
+                  const isId = p.linkCategory === 'facebook_id';
+                  return (
+                    <tr key={p.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-700">
+                        {isId ? 'ID' : 'PG'} #{String(p.slotIndex).padStart(3, '0')}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${
+                            isId
+                              ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                              : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
+                          }`}
+                        >
+                          {isId ? 'Facebook ID' : 'Facebook Page'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 max-w-xs">
+                        <a
+                          href={p.rawUrl.startsWith('http') ? p.rawUrl : `https://${p.rawUrl}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-mono text-violet-700 hover:underline block truncate"
+                        >
+                          {p.normalizedUrl}
+                        </a>
+                        {p.rejectionReason ? (
+                          <div className="mt-1 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-0.5">
+                            Rejected Reason: {p.rejectionReason}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="py-3 px-4">
+                        <LinkAmountStatus amount={perLinkRate} status={p.status} compact />
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
+                        {p.totalApprovedTasks || 0}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-600">{p.lastWorkDate || '—'}</td>
+                      <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                        {formatTimestamp(p.updatedAt)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

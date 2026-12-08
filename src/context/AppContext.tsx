@@ -18,7 +18,14 @@ import {
   OperationType,
 } from '../lib/firebase';
 import { ensureUserInitialized } from '../lib/firestoreService';
-import { DEFAULT_ADMIN_SETTINGS, generateDocId } from '../lib/utils';
+import {
+  DEFAULT_ADMIN_SETTINGS,
+  generateDocId,
+  getDisplayCurrency,
+  sanitizeAdminSettings,
+  setDisplayCurrency,
+  type DisplayCurrency,
+} from '../lib/utils';
 import type {
   AdminNavView,
   AdminSettings,
@@ -28,6 +35,7 @@ import type {
   FacebookPageLink,
   NotificationItem,
   PaymentMethod,
+  PlanPagesCount,
   PlanPurchase,
   SupportTicket,
   ToastMessage,
@@ -44,16 +52,19 @@ import type {
 
 interface AppContextValue {
   firebaseUser: FirebaseUser | null;
+  isEmailVerified: boolean;
   authReady: boolean;
   initializingProfile: boolean;
   profileSyncError: string | null;
-  retryProfileSync: () => Promise<void>;
+  retryProfileSync: () => Promise<boolean>;
   userProfile: UserProfile | null;
   isAdmin: boolean;
   portalMode: 'user' | 'admin';
   setPortalMode: (mode: 'user' | 'admin') => void;
   userView: UserNavView;
   setUserView: (view: UserNavView) => void;
+  selectedPaymentPlan: PlanPagesCount;
+  setSelectedPaymentPlan: (pages: PlanPagesCount) => void;
   adminView: AdminNavView;
   setAdminView: (view: AdminNavView) => void;
   settings: AdminSettings;
@@ -75,6 +86,9 @@ interface AppContextValue {
   toasts: ToastMessage[];
   pushToast: (type: ToastMessage['type'], title: string, description?: string) => void;
   dismissToast: (id: string) => void;
+  currency: DisplayCurrency;
+  setCurrency: (next: DisplayCurrency) => void;
+  toggleCurrency: () => void;
   handleLogout: () => Promise<void>;
   setPendingSignupMeta: (meta: { fullName?: string; referralCodeInput?: string }) => void;
 }
@@ -105,6 +119,7 @@ function sortByCreatedDesc<T extends { createdAt?: { toMillis?: () => number } |
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [initializingProfile, setInitializingProfile] = useState(false);
   const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
@@ -113,6 +128,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [portalMode, setPortalMode] = useState<'user' | 'admin'>('user');
   const [userView, setUserView] = useState<UserNavView>('dashboard');
+  const [selectedPaymentPlan, setSelectedPaymentPlan] = useState<PlanPagesCount>(50);
   const [adminView, setAdminView] = useState<AdminNavView>('overview');
 
   const [settings, setSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
@@ -132,6 +148,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [myNotifications, setMyNotifications] = useState<NotificationItem[]>([]);
   const [mySupportTickets, setMySupportTickets] = useState<SupportTicket[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [currency, setCurrencyState] = useState<DisplayCurrency>(() => getDisplayCurrency());
+
+  const setCurrency = useCallback((next: DisplayCurrency) => {
+    setDisplayCurrency(next);
+    setCurrencyState(next);
+  }, []);
+
+  const toggleCurrency = useCallback(() => {
+    setCurrencyState((prev) => {
+      const next: DisplayCurrency = prev === 'INR' ? 'USD' : 'INR';
+      setDisplayCurrency(next);
+      return next;
+    });
+  }, []);
 
   const pendingSignupMetaRef = useRef<{ fullName?: string; referralCodeInput?: string }>({});
   const syncInFlightUidRef = useRef<string | null>(null);
@@ -140,6 +170,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setPendingSignupMeta = useCallback(
     (meta: { fullName?: string; referralCodeInput?: string }) => {
       pendingSignupMetaRef.current = meta;
+      const serialized = JSON.stringify(meta);
+      try {
+        sessionStorage.setItem('pw_pending_signup_meta', serialized);
+      } catch {
+        // Ignore storage errors
+      }
+      try {
+        localStorage.setItem('pw_pending_signup_meta', serialized);
+      } catch {
+        // Ignore storage errors
+      }
     },
     [],
   );
@@ -159,17 +200,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Capture ?ref= query parameter on first load
+  // Capture ?ref= query parameter on first load and persist across tabs/email verification
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const ref = params.get('ref');
+      const ref = params.get('ref')?.trim();
       if (ref && /^[a-zA-Z0-9_-]{3,32}$/.test(ref)) {
-        sessionStorage.setItem('pw_pending_ref', ref.toUpperCase());
+        const normalized = ref.toUpperCase();
+        try {
+          sessionStorage.setItem('pw_pending_ref', normalized);
+        } catch {
+          // Ignore
+        }
+        try {
+          localStorage.setItem('pw_pending_ref', normalized);
+        } catch {
+          // Ignore
+        }
       }
     } catch {
       // Ignore storage errors
     }
+  }, []);
+
+  const isUserVerifiedForAccess = useCallback((fbUser: FirebaseUser | null): boolean => {
+    if (!fbUser) return false;
+    if (fbUser.emailVerified) return true;
+    return fbUser.providerData?.some((p) => p.providerId === 'google.com') ?? false;
   }, []);
 
   const syncUserProfile = useCallback(
@@ -179,16 +236,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setInitializingProfile(true);
       setProfileSyncError(null);
       try {
-        const storedRef = sessionStorage.getItem('pw_pending_ref') || '';
+        // Ensure the Auth ID token JWT has the latest claims before Firestore writes
+        try {
+          const tokenResult = await fbUser.getIdTokenResult();
+          if (tokenResult.claims.email_verified !== true) {
+            await fbUser.getIdToken(true);
+          }
+        } catch {
+          await fbUser.getIdToken(true);
+        }
+
+        let storedMeta: { fullName?: string; referralCodeInput?: string } = {};
+        let storedRef = '';
+        let urlRef = '';
+        try {
+          const rawUrlRef = new URLSearchParams(window.location.search).get('ref')?.trim() || '';
+          if (rawUrlRef && /^[a-zA-Z0-9_-]{3,32}$/.test(rawUrlRef)) {
+            urlRef = rawUrlRef.toUpperCase();
+          }
+        } catch {
+          // Ignore URL parse errors
+        }
+        try {
+          storedRef =
+            sessionStorage.getItem('pw_pending_ref') ||
+            localStorage.getItem('pw_pending_ref') ||
+            '';
+          const rawMeta =
+            sessionStorage.getItem('pw_pending_signup_meta') ||
+            localStorage.getItem('pw_pending_signup_meta');
+          if (rawMeta) {
+            storedMeta = JSON.parse(rawMeta) as { fullName?: string; referralCodeInput?: string };
+          }
+        } catch {
+          // Ignore storage errors
+        }
+
         const meta = pendingSignupMetaRef.current;
-        const initializedProfile = await ensureUserInitialized(fbUser, {
-          fullName: meta.fullName,
-          referralCodeInput: meta.referralCodeInput || storedRef,
-        });
+        const initOptions = {
+          fullName: meta.fullName || storedMeta.fullName,
+          referralCodeInput:
+            meta.referralCodeInput || storedMeta.referralCodeInput || storedRef || urlRef,
+        };
+
+        let initializedProfile: UserProfile;
+        try {
+          initializedProfile = await ensureUserInitialized(fbUser, initOptions);
+        } catch (firstErr) {
+          const firstMsg = (firstErr instanceof Error ? firstErr.message : String(firstErr || '')).toLowerCase();
+          if (firstMsg.includes('permission') || firstMsg.includes('insufficient')) {
+            // Force-refresh auth state & ID token once and let Firestore SDK absorb the fresh JWT
+            await fbUser.reload();
+            await fbUser.getIdToken(true);
+            await new Promise((resolve) => window.setTimeout(resolve, 400));
+            initializedProfile = await ensureUserInitialized(fbUser, initOptions);
+          } else {
+            throw firstErr;
+          }
+        }
+
         setUserProfile((prev) => prev || initializedProfile);
         setInitializedUid(fbUser.uid);
         listenerRetriesRef.current = 0;
         pendingSignupMetaRef.current = {};
+        try {
+          sessionStorage.removeItem('pw_pending_signup_meta');
+          sessionStorage.removeItem('pw_pending_ref');
+          localStorage.removeItem('pw_pending_signup_meta');
+          localStorage.removeItem('pw_pending_ref');
+        } catch {
+          // Ignore
+        }
       } catch (err) {
         console.error('Failed to initialize user profile:', err);
         const friendly = extractFriendlyFirestoreError(
@@ -207,14 +325,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [pushToast],
   );
 
-  const retryProfileSync = useCallback(async () => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
-    await syncUserProfile(firebaseUser);
-  }, [firebaseUser, syncUserProfile]);
+  const retryProfileSync = useCallback(async (): Promise<boolean> => {
+    const activeUser = auth.currentUser || firebaseUser;
+    if (!activeUser) return false;
+    try {
+      await activeUser.reload();
+      if (isUserVerifiedForAccess(activeUser)) {
+        await activeUser.getIdToken(true);
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+      }
+    } catch {
+      // Proceed to check current state
+    }
+    const verified = isUserVerifiedForAccess(activeUser);
+    setIsEmailVerified(verified);
+    if (!verified) return false;
+    setFirebaseUser(activeUser);
+    await syncUserProfile(activeUser);
+    return true;
+  }, [firebaseUser, isUserVerifiedForAccess, syncUserProfile]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
+      const verified = isUserVerifiedForAccess(fbUser);
+      setIsEmailVerified(verified);
       setAuthReady(true);
 
       if (!fbUser) {
@@ -243,7 +378,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (!fbUser.emailVerified) {
+      if (!verified) {
         setInitializedUid(null);
         setProfileSyncError(null);
         return;
@@ -252,23 +387,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await syncUserProfile(fbUser);
     });
     return () => unsub();
-  }, [syncUserProfile]);
+  }, [isUserVerifiedForAccess, syncUserProfile]);
 
   // Auto-retry profile sync if the browser regains network connectivity
   useEffect(() => {
     const handleOnline = () => {
-      if (firebaseUser?.emailVerified && !userProfile && profileSyncError && !initializingProfile) {
+      if (firebaseUser && isEmailVerified && !userProfile && profileSyncError && !initializingProfile) {
         void syncUserProfile(firebaseUser);
       }
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
-  }, [firebaseUser, userProfile, profileSyncError, initializingProfile, syncUserProfile]);
+  }, [firebaseUser, isEmailVerified, userProfile, profileSyncError, initializingProfile, syncUserProfile]);
 
   // Attach real-time Firestore listeners only AFTER profile initialization finishes
   // to avoid competing getDoc + onSnapshot targets on the same user/wallet docs.
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified || initializedUid !== firebaseUser.uid) return;
+    if (!firebaseUser || !isEmailVerified || initializedUid !== firebaseUser.uid) return;
     const uid = firebaseUser.uid;
     const unsubs: Unsubscribe[] = [];
     let retryTimer: number | null = null;
@@ -297,7 +432,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         doc(db, 'admin_settings', 'global'),
         (snap) => {
           if (snap.exists()) {
-            setSettings({ ...DEFAULT_ADMIN_SETTINGS, ...(snap.data() as Partial<AdminSettings>) });
+            const raw = snap.data() as Partial<AdminSettings>;
+            setSettings({
+              ...sanitizeAdminSettings(raw),
+              updatedAt: raw.updatedAt ?? null,
+            });
           } else {
             setSettings(DEFAULT_ADMIN_SETTINGS);
           }
@@ -314,6 +453,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (snap.exists()) {
             setUserProfile(snap.data() as UserProfile);
             setProfileSyncError(null);
+          } else if (!snap.metadata.fromCache) {
+            // Admin deleted this user's profile: cleanly sign them out so they return as an unknown new user
+            pushToast(
+              'info',
+              'Account Reset',
+              'Your account data was cleared by Admin. You can sign in again anytime to start fresh as a new user.',
+            );
+            void signOut(auth);
           }
         },
         (error) => handleListenerError(error, OperationType.GET, `users/${uid}`),
@@ -544,11 +691,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       unsubs.forEach((u) => u());
     };
-  }, [firebaseUser, initializedUid, listenerEpoch]);
+  }, [firebaseUser, isEmailVerified, initializedUid, listenerEpoch]);
 
   const isAdmin = Boolean(
     userProfile?.role === 'admin' ||
-      (isBootstrapAdminEmail(firebaseUser?.email) && firebaseUser?.emailVerified),
+      (isBootstrapAdminEmail(firebaseUser?.email) && isEmailVerified),
   );
 
   const handleLogout = useCallback(async () => {
@@ -560,6 +707,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <AppContext.Provider
       value={{
         firebaseUser,
+        isEmailVerified,
         authReady,
         initializingProfile,
         profileSyncError,
@@ -570,6 +718,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setPortalMode,
         userView,
         setUserView,
+        selectedPaymentPlan,
+        setSelectedPaymentPlan,
         adminView,
         setAdminView,
         settings,
@@ -591,6 +741,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toasts,
         pushToast,
         dismissToast,
+        currency,
+        setCurrency,
+        toggleCurrency,
         handleLogout,
         setPendingSignupMeta,
       }}

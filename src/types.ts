@@ -43,6 +43,41 @@ export interface TrainingModuleItem {
   videoUrl: string;
 }
 
+export interface TelegramCardsConfig {
+  workMaterialLabel: string;
+  workMaterialTitle: string;
+  workMaterialDescription: string;
+  workMaterialButtonText: string;
+  workMaterialEmptyText: string;
+  customerSupportLabel: string;
+  customerSupportTitle: string;
+  customerSupportDescription: string;
+  customerSupportButtonText: string;
+  customerSupportEmptyText: string;
+}
+
+export interface PlanCardConfig {
+  badgeText: string;
+  planTitle: string;
+  activeBadgeText: string;
+  pendingBadgeText: string;
+  feeCardLabel: string;
+  feeCardFreeText: string;
+  feeCardNote: string;
+  linksCardLabel: string;
+  linksCardValue: string;
+  linksCardNote: string;
+  perLinkCardLabel: string;
+  perLinkCardNote: string;
+  affiliateCardLabel: string;
+  affiliateCardUnit: string;
+  affiliateCardNote: string;
+  activatePaidButtonText: string;
+  activateFreeButtonText: string;
+  pendingButtonText: string;
+  activeButtonText: string;
+}
+
 export interface AdminSettings {
   trainingTitle: string;
   trainingDescription: string;
@@ -65,11 +100,16 @@ export interface AdminSettings {
   plan100WeeklyCommission: number;
   plan150WeeklyCommission: number;
   perLinkAmount: number;
+  affiliateCommissionPercent?: number;
   minWithdrawalLimit: number;
   weeklyPayoutDay: string;
   weeklyPayoutTime: string;
   workDurationDays: number;
   workInstructionsGlobal: string;
+  workMaterialTelegram?: string;
+  customerSupportTelegram?: string;
+  telegramCardsConfig?: TelegramCardsConfig;
+  planCardConfig?: PlanCardConfig;
   updatedAt?: Timestamp | null;
 }
 
@@ -145,6 +185,8 @@ export interface PlanPurchase {
   updatedAt?: Timestamp | null;
 }
 
+export type FacebookLinkCategory = 'facebook_page' | 'facebook_id';
+
 export interface FacebookPageLink {
   id: string;
   userId: string;
@@ -153,6 +195,7 @@ export interface FacebookPageLink {
   planPurchaseId: string;
   planPages: PlanPagesCount;
   slotIndex: number;
+  linkCategory?: FacebookLinkCategory;
   rawUrl: string;
   normalizedUrl: string;
   canonicalKey: string;
@@ -160,6 +203,7 @@ export interface FacebookPageLink {
   rejectionReason?: string;
   lastWorkDate?: string;
   totalApprovedTasks?: number;
+  commissionCredited?: boolean;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -169,6 +213,7 @@ export interface GlobalFacebookPageLock {
   canonicalKey: string;
   normalizedUrl: string;
   rawUrl: string;
+  linkCategory?: FacebookLinkCategory;
   ownerUserId: string;
   ownerUserCode: string;
   ownerName?: string;

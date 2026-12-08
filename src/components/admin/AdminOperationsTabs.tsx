@@ -18,9 +18,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
-  adminApproveWeeklyVerification,
+  adminBulkApproveUserLinks,
   adminDeleteDailyInstruction,
-  adminRejectWeeklyVerification,
   adminSaveDailyInstruction,
   adminSaveSettings,
   adminToggleUserTrainingAccess,
@@ -30,14 +29,13 @@ import {
   adminVerifyTrainingPayment,
 } from '../../lib/firestoreService';
 import {
-  calculateWeeklyCommission,
-  calculateWeeklySalary,
   canonicalizeFacebookUrl,
   compressImageToDataUrl,
   DEFAULT_TRAINING_BANNER,
   formatINR,
   formatTimestamp,
-  getCurrentWeekKey,
+  getAffiliateCommissionPercent,
+  getPerApprovedPageCommission,
   getPerLinkAmount,
   getTodayDateKey,
   round2,
@@ -49,7 +47,6 @@ import type {
 import { LinkAmountStatus, StatusText } from '../CommonUI';
 import {
   computeAdminGmailAnalytics,
-  DAILY_ACTIVE_PAGE_THRESHOLD,
   isPageSubmittedToday,
 } from './adminAnalytics';
 import { AdminOverviewCharts } from './AdminOverviewCharts';
@@ -106,7 +103,7 @@ export function VioletSubTabBar<T extends string>({
   );
 }
 
-// ==================== 1. ADMIN OVERVIEW (TODAY GMAIL SUMMARY + 50+ ACTIVE + VIOLET-PINK GRAPHS) ====================
+// ==================== 1. ADMIN OVERVIEW (TODAY GMAIL SUMMARY + VIOLET-PINK GRAPHS) ====================
 export function AdminOverviewTab({
   data,
   onInspectUser,
@@ -114,8 +111,9 @@ export function AdminOverviewTab({
   data: AdminDataset;
   onInspectUser?: (uid: string) => void;
 }) {
-  const { setAdminView } = useApp();
+  const { userProfile, setAdminView, pushToast } = useApp();
   const [subTab, setSubTab] = useState<'overview' | 'logs'>('overview');
+  const [bulkApprovingUid, setBulkApprovingUid] = useState<string | null>(null);
   const [logSearch, setLogSearch] = useState('');
 
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
@@ -144,14 +142,14 @@ export function AdminOverviewTab({
       <div className="rounded-2xl bg-gradient-to-r from-violet-700 via-fuchsia-600 to-pink-600 p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="text-xs font-bold text-white/85">
-            Today: {analytics.todayKey} · Active User Rule: {DAILY_ACTIVE_PAGE_THRESHOLD}+ Pages / Day
+            Today: {analytics.todayKey} · Live Activity &amp; Link Tracker
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-0.5">
             Admin Control Dashboard
           </h1>
           <p className="text-xs sm:text-sm text-white/90 mt-1">
-            Aaj kitne links submit hue, kis Gmail se hue, aur kitne users daily 50+ pages daal kar
-            active work kar rahe hain.
+            Aaj kitne links submit hue, kis Gmail se hue, aur kitne creators aaj active work kar
+            rahe hain.
           </p>
         </div>
         <div className="shrink-0">
@@ -204,14 +202,14 @@ export function AdminOverviewTab({
           className="text-left bg-white border-2 border-pink-200 hover:border-pink-500 rounded-2xl p-5 shadow-xs transition-all"
         >
           <div className="flex items-center justify-between text-xs font-bold text-pink-600">
-            <span>Active Users Today (50+)</span>
+            <span>Active Users Today</span>
             <ArrowRight className="w-4 h-4" />
           </div>
           <div className="text-3xl font-extrabold font-mono tabular-nums text-pink-600 mt-2">
             {analytics.activeUsersToday.length}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            Strictly daily &ge; {DAILY_ACTIVE_PAGE_THRESHOLD} pages submitted
+            Creators who submitted links today
           </div>
         </button>
 
@@ -258,10 +256,10 @@ export function AdminOverviewTab({
             <div className="px-5 py-4 bg-gradient-to-r from-violet-50 to-pink-50 border-b border-violet-100 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  Aaj Kis Gmail Se Kitne Links Submit Hue (Daily 50+ Active Tracker)
+                  Aaj Kis Gmail Se Kitne Links Submit Hue
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Har Gmail ka aaj ka count, baaki dinon ka count, aur Active (50+/day) status.
+                  Har Gmail ka aaj ka count, baaki dinon ka count, aur active status.
                 </p>
               </div>
               <button
@@ -278,10 +276,10 @@ export function AdminOverviewTab({
                   <tr className="bg-violet-50/50 border-b border-violet-100 font-bold text-violet-950">
                     <th className="py-3 px-4">Gmail Account</th>
                     <th className="py-3 px-4 text-right">Aaj Submitted</th>
-                    <th className="py-3 px-4">Daily 50 Progress</th>
                     <th className="py-3 px-4 text-right">Baaki Din (Earlier)</th>
                     <th className="py-3 px-4 text-right">Total Links</th>
                     <th className="py-3 px-4">Active Status</th>
+                    <th className="py-3 px-4 text-right">Quick Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-violet-50">
@@ -293,10 +291,6 @@ export function AdminOverviewTab({
                     </tr>
                   ) : (
                     analytics.gmailRows.slice(0, 12).map((row) => {
-                      const pct = Math.min(
-                        100,
-                        Math.round((row.todayCount / DAILY_ACTIVE_PAGE_THRESHOLD) * 100),
-                      );
                       return (
                         <tr key={row.user.uid} className="hover:bg-violet-50/40">
                           <td className="py-3 px-4">
@@ -317,24 +311,6 @@ export function AdminOverviewTab({
                           <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-sm text-pink-600">
                             {row.todayCount}
                           </td>
-                          <td className="py-3 px-4 min-w-[140px]">
-                            <div className="flex items-center justify-between text-[10px] font-mono font-bold text-slate-600 mb-1">
-                              <span>
-                                {row.todayCount} / {DAILY_ACTIVE_PAGE_THRESHOLD}
-                              </span>
-                              <span>{pct}%</span>
-                            </div>
-                            <div className="h-2 bg-violet-100 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${
-                                  row.isActiveToday
-                                    ? 'bg-emerald-500'
-                                    : 'bg-gradient-to-r from-violet-600 to-pink-500'
-                                }`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
                             {row.earlierCount}
                           </td>
@@ -343,10 +319,57 @@ export function AdminOverviewTab({
                           </td>
                           <td className="py-3 px-4">
                             {row.isActiveToday ? (
-                              <StatusText status="Active (50+)" />
+                              <StatusText status="Active Today" />
                             ) : (
                               <span className="text-xs font-semibold text-slate-500">
-                                Below 50 ({row.todayCount}/50)
+                                No Links Today
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {row.pendingCount > 0 && userProfile ? (
+                              <button
+                                type="button"
+                                disabled={bulkApprovingUid === row.user.uid}
+                                onClick={async () => {
+                                  setBulkApprovingUid(row.user.uid);
+                                  try {
+                                    const res = await adminBulkApproveUserLinks(
+                                      userProfile,
+                                      row.user,
+                                      row.pages,
+                                    );
+                                    pushToast(
+                                      'success',
+                                      `${res.approvedCount} Links Approved!`,
+                                      `${row.email} ke sabhi pending links approve ho gaye${
+                                        res.totalCommissionCredited > 0
+                                          ? ` (Affiliate +${formatINR(res.totalCommissionCredited)})`
+                                          : ''
+                                      }.`,
+                                    );
+                                  } catch (err) {
+                                    pushToast(
+                                      'error',
+                                      'Bulk Approve Failed',
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to approve all links.',
+                                    );
+                                  } finally {
+                                    setBulkApprovingUid(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 disabled:opacity-55 rounded-lg whitespace-nowrap shadow-xs"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                {bulkApprovingUid === row.user.uid
+                                  ? 'Approving...'
+                                  : `Approve All (${row.pendingCount})`}
+                              </button>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-emerald-700">
+                                {row.totalCount > 0 ? 'All Checked' : '—'}
                               </span>
                             )}
                           </td>
@@ -430,18 +453,22 @@ export function AdminWorkTab({
   const { userProfile, settings, pushToast } = useApp();
   const [subTab, setSubTab] = useState<'by-gmail' | 'all-links' | 'duplicates' | 'daily'>('by-gmail');
 
-  // Admin-editable per-link rate (e.g. ₹1.50 or ₹2)
+  // Admin-editable per-link rate (e.g. ₹1.50 or ₹2) & per-approved-page affiliate commission %
   const perLinkRate = getPerLinkAmount(settings);
+  const affiliatePct = getAffiliateCommissionPercent(settings);
   const [rateDraft, setRateDraft] = useState(String(perLinkRate));
+  const [affiliatePctDraft, setAffiliatePctDraft] = useState(String(affiliatePct));
   const [savingRate, setSavingRate] = useState(false);
 
   // By Gmail filters
-  const [gmailFilter, setGmailFilter] = useState<'ALL' | 'ACTIVE_50' | 'TODAY' | 'BELOW_50'>('ALL');
+  const [gmailFilter, setGmailFilter] = useState<'ALL' | 'TODAY' | 'NONE_TODAY'>('ALL');
   const [gmailSearch, setGmailSearch] = useState('');
   const [expandedUid, setExpandedUid] = useState<string | null>(null);
+  const [bulkApprovingUid, setBulkApprovingUid] = useState<string | null>(null);
 
   // All links filters
   const [linkFilter, setLinkFilter] = useState<'TODAY' | 'PENDING' | 'ACTIVE' | 'REJECTED' | 'ALL'>('ALL');
+  const [linkCategoryFilter, setLinkCategoryFilter] = useState<'ALL' | 'facebook_page' | 'facebook_id'>('ALL');
   const [linkSearch, setLinkSearch] = useState('');
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
 
@@ -461,15 +488,15 @@ export function AdminWorkTab({
 
   React.useEffect(() => {
     setRateDraft(String(perLinkRate));
-  }, [perLinkRate]);
+    setAffiliatePctDraft(String(affiliatePct));
+  }, [perLinkRate, affiliatePct]);
 
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
 
   const filteredGmails = useMemo(() => {
     return analytics.gmailRows.filter((row) => {
-      if (gmailFilter === 'ACTIVE_50' && !row.isActiveToday) return false;
       if (gmailFilter === 'TODAY' && row.todayCount === 0) return false;
-      if (gmailFilter === 'BELOW_50' && row.isActiveToday) return false;
+      if (gmailFilter === 'NONE_TODAY' && row.todayCount > 0) return false;
       if (gmailSearch.trim()) {
         const q = gmailSearch.toLowerCase();
         return (
@@ -485,6 +512,8 @@ export function AdminWorkTab({
   const filteredPages = useMemo(() => {
     return data.facebookPages.filter((p) => {
       const ownerEmail = analytics.userMap.get(p.userId)?.email || '';
+      const cat = p.linkCategory || 'facebook_page';
+      if (linkCategoryFilter !== 'ALL' && cat !== linkCategoryFilter) return false;
       if (linkFilter === 'TODAY' && !isPageSubmittedToday(p, analytics.todayKey)) return false;
       if (linkFilter === 'PENDING' && p.status !== 'Pending Approval') return false;
       if (linkFilter === 'ACTIVE' && p.status !== 'Work Active' && p.status !== 'Approved')
@@ -509,7 +538,7 @@ export function AdminWorkTab({
       }
       return true;
     });
-  }, [data.facebookPages, analytics.userMap, analytics.todayKey, linkFilter, linkSearch]);
+  }, [data.facebookPages, analytics.userMap, analytics.todayKey, linkFilter, linkCategoryFilter, linkSearch]);
 
   const lookupResult = useMemo(() => {
     if (!lookupUrl.trim()) return null;
@@ -592,7 +621,7 @@ export function AdminWorkTab({
             Links &amp; Gmails Tracker
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-            Kon se link par kon sa Gmail submit hua, aaj kitna submit hua, aur 50+/day Active Users.
+            Kon se link par kon sa Gmail submit hua aur aaj kitna submit hua.
           </p>
         </div>
         <VioletSubTabBar
@@ -607,74 +636,132 @@ export function AdminWorkTab({
         />
       </div>
 
-      {/* Admin Live Control: Per-Link Amount (₹1.50 / ₹2 / custom) shown next to EVERY user link box */}
-      <div className="bg-white border-2 border-violet-200 rounded-2xl p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
-        <div>
-          <div className="text-xs font-extrabold text-violet-900">
-            Per-Link Amount Control (Shown Beside Every User Link Box)
+      {/* Admin Live Controls: Per-Link Amount + Affiliate Commission % Per Approved Page */}
+      <div className="bg-white border-2 border-violet-200 rounded-2xl p-4 sm:px-5 space-y-4 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-extrabold text-violet-900">
+              Per-Link Amount Control (Shown Beside Every User Link Box)
+            </div>
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              Yahan se ₹1.50, ₹2, ya koi bhi rate set karein — sabhi users ke link paste boxes aur
+              submitted links ke samne turant update ho jayega.
+            </p>
           </div>
-          <p className="text-[11px] text-slate-600 mt-0.5">
-            Yahan se ₹1.50, ₹2, ya koi bhi rate set karein — sabhi users ke link paste boxes aur
-            submitted links ke samne turant update ho jayega.
-          </p>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {[1.5, 2, 2.5, 3].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setRateDraft(String(preset))}
+                className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border transition-colors ${
+                  Number(rateDraft) === preset
+                    ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
+                    : 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
+                }`}
+              >
+                {formatINR(preset)}
+              </button>
+            ))}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-500">₹</span>
+              <input
+                type="number"
+                min={0}
+                max={10000}
+                step="0.5"
+                value={rateDraft}
+                onChange={(e) => setRateDraft(e.target.value)}
+                className="w-20 px-2.5 py-1.5 text-xs font-mono font-extrabold bg-white border-2 border-violet-200 rounded-lg focus:outline-none focus:border-pink-500"
+              />
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {[1.5, 2, 2.5, 3].map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => setRateDraft(String(preset))}
-              className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border transition-colors ${
-                Number(rateDraft) === preset
-                  ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
-                  : 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
-              }`}
-            >
-              {formatINR(preset)}
-            </button>
-          ))}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-bold text-slate-500">₹</span>
-            <input
-              type="number"
-              min={0}
-              max={10000}
-              step="0.5"
-              value={rateDraft}
-              onChange={(e) => setRateDraft(e.target.value)}
-              className="w-20 px-2.5 py-1.5 text-xs font-mono font-extrabold bg-white border-2 border-violet-200 rounded-lg focus:outline-none focus:border-pink-500"
-            />
-            <button
-              type="button"
-              disabled={savingRate}
-              onClick={async () => {
-                const parsed = Math.max(0, Math.min(10000, round2(Number(rateDraft) || 0)));
-                setSavingRate(true);
-                try {
-                  await adminSaveSettings(userProfile, {
-                    ...settings,
-                    perLinkAmount: parsed,
-                  });
-                  pushToast(
-                    'success',
-                    `Per-Link Rate Updated to ${formatINR(parsed)}`,
-                    'All user link boxes & lists updated live.',
+
+        <div className="pt-3.5 border-t border-violet-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-extrabold text-pink-800">
+              Affiliate Commission (% Per Approved Page)
+            </div>
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              Har page approve hote hi referrer ko{' '}
+              <span className="font-mono font-bold text-emerald-700">
+                {Math.max(0, Math.min(100, Number(affiliatePctDraft) || 0))}% ={' '}
+                {formatINR(
+                  round2(
+                    ((Math.max(0, Number(rateDraft) || 0) *
+                      Math.max(0, Math.min(100, Number(affiliatePctDraft) || 0))) /
+                      100),
+                  ),
+                )}{' '}
+                / approved page
+              </span>{' '}
+              automatically Wallet me credit hoga.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {[5, 10, 15, 20, 25].map((pctPreset) => (
+              <button
+                key={pctPreset}
+                type="button"
+                onClick={() => setAffiliatePctDraft(String(pctPreset))}
+                className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border transition-colors ${
+                  Number(affiliatePctDraft) === pctPreset
+                    ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
+                    : 'bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100'
+                }`}
+              >
+                {pctPreset}%
+              </button>
+            ))}
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                value={affiliatePctDraft}
+                onChange={(e) => setAffiliatePctDraft(e.target.value)}
+                className="w-20 px-2.5 py-1.5 text-xs font-mono font-extrabold bg-white border-2 border-pink-200 rounded-lg focus:outline-none focus:border-pink-500"
+              />
+              <span className="text-xs font-extrabold text-pink-700">%</span>
+              <button
+                type="button"
+                disabled={savingRate}
+                onClick={async () => {
+                  const parsedRate = Math.max(0, Math.min(10000, round2(Number(rateDraft) || 0)));
+                  const parsedPct = Math.max(
+                    0,
+                    Math.min(100, round2(Number(affiliatePctDraft) || 0)),
                   );
-                } catch (err) {
-                  pushToast(
-                    'error',
-                    'Save Failed',
-                    err instanceof Error ? err.message : 'Could not update rate.',
-                  );
-                } finally {
-                  setSavingRate(false);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:opacity-95 disabled:opacity-50 rounded-lg whitespace-nowrap"
-            >
-              <Save className="w-3.5 h-3.5" />
-              {savingRate ? 'Saving...' : 'Save Rate'}
-            </button>
+                  setSavingRate(true);
+                  try {
+                    await adminSaveSettings(userProfile, {
+                      ...settings,
+                      perLinkAmount: parsedRate,
+                      affiliateCommissionPercent: parsedPct,
+                    });
+                    pushToast(
+                      'success',
+                      'Rates Saved Live',
+                      `Per-Link ${formatINR(parsedRate)} · Affiliate ${parsedPct}% (${formatINR(round2((parsedRate * parsedPct) / 100))}/approved page).`,
+                    );
+                  } catch (err) {
+                    pushToast(
+                      'error',
+                      'Save Failed',
+                      err instanceof Error ? err.message : 'Could not update rates.',
+                    );
+                  } finally {
+                    setSavingRate(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:opacity-95 disabled:opacity-50 rounded-lg whitespace-nowrap"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingRate ? 'Saving...' : 'Save Rates'}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -696,7 +783,7 @@ export function AdminWorkTab({
                         <div className="font-bold text-slate-900">{p.userName}</div>
                         <div className="text-[11px] text-violet-700 font-medium">{uEmail}</div>
                       </td>
-                      <td className="py-3 px-4 font-mono font-bold">{p.planPages} Pages</td>
+                      <td className="py-3 px-4 font-bold text-violet-800">Unlimited Links Plan</td>
                       <td className="py-3 px-4 font-mono">{formatINR(p.planPrice)}</td>
                       <td className="py-3 px-4 font-mono text-slate-600">UTR: {p.utrNumber}</td>
                       <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
@@ -730,7 +817,7 @@ export function AdminWorkTab({
         </div>
       ) : null}
 
-      {/* SUB-TAB 1: BY GMAIL (TODAY VS EARLIER + STRICT 50+ ACTIVE RULE + EXPANDABLE LINKS) */}
+      {/* SUB-TAB 1: BY GMAIL (TODAY VS EARLIER + EXPANDABLE LINKS) */}
       {subTab === 'by-gmail' ? (
         <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
           <div className="px-5 py-4 bg-gradient-to-r from-violet-50 to-pink-50 border-b border-violet-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -738,11 +825,10 @@ export function AdminWorkTab({
               {(
                 [
                   { id: 'ALL', label: `All Gmails (${analytics.gmailRows.length})` },
-                  { id: 'ACTIVE_50', label: `Active 50+ Today (${analytics.activeUsersToday.length})` },
                   { id: 'TODAY', label: `Submitted Today (${analytics.submittingTodayRows.length})` },
                   {
-                    id: 'BELOW_50',
-                    label: `Below 50 (${analytics.gmailRows.length - analytics.activeUsersToday.length})`,
+                    id: 'NONE_TODAY',
+                    label: `0 Today (${analytics.gmailRows.length - analytics.submittingTodayRows.length})`,
                   },
                 ] as const
               ).map((f) => (
@@ -780,10 +866,6 @@ export function AdminWorkTab({
             ) : (
               filteredGmails.map((row) => {
                 const isExpanded = expandedUid === row.user.uid;
-                const pct = Math.min(
-                  100,
-                  Math.round((row.todayCount / DAILY_ACTIVE_PAGE_THRESHOLD) * 100),
-                );
                 return (
                   <div key={row.user.uid} className="p-4 sm:p-5 hover:bg-violet-50/20">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -798,10 +880,10 @@ export function AdminWorkTab({
                             {row.email}
                           </button>
                           {row.isActiveToday ? (
-                            <StatusText status="Active (50+ Today)" />
+                            <StatusText status="Active Today" />
                           ) : (
                             <span className="text-xs font-semibold text-slate-500">
-                              Below 50 ({row.todayCount}/50 today)
+                              0 Today
                             </span>
                           )}
                           {onInspectUser ? (
@@ -817,7 +899,7 @@ export function AdminWorkTab({
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                           <span>
                             {row.user.fullName} · <span className="font-mono">{row.user.userCode}</span> ·
-                            Plan: {row.user.activePlanPages ? `${row.user.activePlanPages} Pages` : 'None'}
+                            Plan: {row.user.activePlanPages ? 'Active' : 'None'}
                           </span>
                           {row.user.assignedPageName ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200">
@@ -828,20 +910,10 @@ export function AdminWorkTab({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-4 shrink-0">
-                        <div className="w-36">
-                          <div className="flex items-center justify-between text-[11px] font-mono font-bold mb-1">
-                            <span className="text-pink-600">Today: {row.todayCount}</span>
-                            <span className="text-slate-500">{pct}%</span>
-                          </div>
-                          <div className="h-2 bg-violet-100 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${
-                                row.isActiveToday
-                                  ? 'bg-emerald-500'
-                                  : 'bg-gradient-to-r from-violet-600 to-pink-500'
-                              }`}
-                              style={{ width: `${pct}%` }}
-                            />
+                        <div className="px-3 py-1.5 rounded-xl bg-pink-50 border border-pink-200 text-center">
+                          <div className="text-[10px] font-bold text-pink-700">Today</div>
+                          <div className="text-sm font-mono font-extrabold text-pink-600">
+                            {row.todayCount}
                           </div>
                         </div>
 
@@ -853,6 +925,48 @@ export function AdminWorkTab({
                             Earlier: {row.earlierCount} · Pending: {row.pendingCount}
                           </div>
                         </div>
+
+                        {row.pendingCount > 0 ? (
+                          <button
+                            type="button"
+                            disabled={bulkApprovingUid === row.user.uid}
+                            onClick={async () => {
+                              setBulkApprovingUid(row.user.uid);
+                              try {
+                                const res = await adminBulkApproveUserLinks(
+                                  userProfile,
+                                  row.user,
+                                  row.pages,
+                                );
+                                pushToast(
+                                  'success',
+                                  `${res.approvedCount} Links Approved!`,
+                                  `${row.email} ke sabhi pending links approve ho gaye${
+                                    res.totalCommissionCredited > 0
+                                      ? ` (Affiliate +${formatINR(res.totalCommissionCredited)})`
+                                      : ''
+                                  }.`,
+                                );
+                              } catch (err) {
+                                pushToast(
+                                  'error',
+                                  'Bulk Approve Failed',
+                                  err instanceof Error ? err.message : 'Unable to approve all links.',
+                                );
+                              } finally {
+                                setBulkApprovingUid(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 disabled:opacity-55 rounded-xl shadow-xs whitespace-nowrap transition-all"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>
+                              {bulkApprovingUid === row.user.uid
+                                ? 'Approving...'
+                                : `Approve All (${row.pendingCount})`}
+                            </span>
+                          </button>
+                        ) : null}
 
                         <button
                           type="button"
@@ -877,73 +991,147 @@ export function AdminWorkTab({
                             Is Gmail se abhi koi Facebook page link submit nahi hua hai.
                           </div>
                         ) : (
-                          <div className="max-h-72 overflow-y-auto border border-violet-100 rounded-xl divide-y divide-violet-50">
+                          <div className="space-y-2.5">
+                            {row.pendingCount > 0 ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200">
+                                <div className="text-xs font-bold text-emerald-900">
+                                  {row.pendingCount} pending link(s) ready for approval ({formatINR(round2(row.pendingCount * perLinkRate))})
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={bulkApprovingUid === row.user.uid}
+                                  onClick={async () => {
+                                    setBulkApprovingUid(row.user.uid);
+                                    try {
+                                      const res = await adminBulkApproveUserLinks(
+                                        userProfile,
+                                        row.user,
+                                        row.pages,
+                                      );
+                                      pushToast(
+                                        'success',
+                                        `${res.approvedCount} Links Approved!`,
+                                        `${row.email} ke sabhi pending links approve ho gaye.`,
+                                      );
+                                    } catch (err) {
+                                      pushToast(
+                                        'error',
+                                        'Bulk Approve Failed',
+                                        err instanceof Error ? err.message : 'Unable to approve all links.',
+                                      );
+                                    } finally {
+                                      setBulkApprovingUid(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-55 rounded-lg whitespace-nowrap"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {bulkApprovingUid === row.user.uid
+                                    ? 'Approving All...'
+                                    : `Approve All ${row.pendingCount} Links`}
+                                </button>
+                              </div>
+                            ) : null}
+                            <div className="max-h-72 overflow-y-auto border border-violet-100 rounded-xl divide-y divide-violet-50">
                             {row.pages.map((pg) => {
                               const submittedToday = isPageSubmittedToday(pg, analytics.todayKey);
+                              const isId = pg.linkCategory === 'facebook_id';
                               return (
                                 <div
                                   key={pg.id}
-                                  className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-white"
+                                  className="px-3.5 py-2.5 space-y-1.5 text-xs bg-white"
                                 >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <span className="font-mono font-bold text-violet-700 shrink-0">
-                                      #{pg.slotIndex}
-                                    </span>
-                                    <a
-                                      href={pg.rawUrl.startsWith('http') ? pg.rawUrl : `https://${pg.rawUrl}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="font-mono text-slate-800 hover:text-pink-600 hover:underline truncate inline-flex items-center gap-1"
-                                    >
-                                      <span className="truncate">{pg.normalizedUrl}</span>
-                                      <ExternalLink className="w-3 h-3 shrink-0" />
-                                    </a>
-                                    {submittedToday ? (
-                                      <span className="text-[10px] font-extrabold text-pink-700 bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded">
-                                        TODAY
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <span className="font-mono font-bold text-violet-700 shrink-0">
+                                        {isId ? 'ID' : 'PG'} #{pg.slotIndex}
                                       </span>
-                                    ) : null}
+                                      <span
+                                        className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${
+                                          isId
+                                            ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                            : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
+                                        }`}
+                                      >
+                                        {isId ? 'FB ID' : 'FB Page'}
+                                      </span>
+                                      <a
+                                        href={pg.rawUrl.startsWith('http') ? pg.rawUrl : `https://${pg.rawUrl}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-mono text-slate-800 hover:text-pink-600 hover:underline truncate inline-flex items-center gap-1"
+                                      >
+                                        <span className="truncate">{pg.normalizedUrl}</span>
+                                        <ExternalLink className="w-3 h-3 shrink-0" />
+                                      </a>
+                                      {submittedToday ? (
+                                        <span className="text-[10px] font-extrabold text-pink-700 bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded">
+                                          TODAY
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                      <LinkAmountStatus amount={perLinkRate} status={pg.status} compact />
+                                      {pg.status === 'Pending Approval' ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              await adminUpdateFacebookPageStatus(
+                                                userProfile,
+                                                pg,
+                                                'Work Active',
+                                                '',
+                                              );
+                                              pushToast('success', 'Link Approved', pg.normalizedUrl);
+                                            }}
+                                            className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md"
+                                          >
+                                            Approve
+                                          </button>
+                                          <input
+                                            type="text"
+                                            value={rejectReasons[pg.id] || ''}
+                                            onChange={(e) =>
+                                              setRejectReasons((prev) => ({
+                                                ...prev,
+                                                [pg.id]: e.target.value,
+                                              }))
+                                            }
+                                            placeholder="Reject reason..."
+                                            className="px-2 py-1 text-[11px] border border-rose-200 rounded-md w-32 bg-white"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              const reason = (
+                                                rejectReasons[pg.id] || 'Did not meet guidelines'
+                                              ).trim();
+                                              await adminUpdateFacebookPageStatus(
+                                                userProfile,
+                                                pg,
+                                                'Rejected',
+                                                reason,
+                                              );
+                                              pushToast('info', 'Link Rejected', reason);
+                                            }}
+                                            className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md"
+                                          >
+                                            Reject
+                                          </button>
+                                        </>
+                                      ) : null}
+                                    </div>
                                   </div>
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    <LinkAmountStatus amount={perLinkRate} status={pg.status} compact />
-                                    {pg.status === 'Pending Approval' ? (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={async () => {
-                                            await adminUpdateFacebookPageStatus(
-                                              userProfile,
-                                              pg,
-                                              'Work Active',
-                                              '',
-                                            );
-                                            pushToast('success', 'Link Approved', pg.normalizedUrl);
-                                          }}
-                                          className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md"
-                                        >
-                                          Approve
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={async () => {
-                                            await adminUpdateFacebookPageStatus(
-                                              userProfile,
-                                              pg,
-                                              'Rejected',
-                                              'Did not meet guidelines',
-                                            );
-                                            pushToast('info', 'Link Rejected', pg.normalizedUrl);
-                                          }}
-                                          className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-md"
-                                        >
-                                          Reject
-                                        </button>
-                                      </>
-                                    ) : null}
-                                  </div>
+                                  {pg.rejectionReason ? (
+                                    <div className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
+                                      Rejected Reason: {pg.rejectionReason}
+                                    </div>
+                                  ) : null}
                                 </div>
                               );
                             })}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -984,23 +1172,45 @@ export function AdminWorkTab({
                 </button>
               ))}
             </div>
-            <div className="relative md:w-72">
-              <Search className="w-3.5 h-3.5 text-violet-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={linkSearch}
-                onChange={(e) => setLinkSearch(e.target.value)}
-                placeholder="Search Facebook link or Gmail..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-violet-200 rounded-lg"
-              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'ALL' as const, label: 'All Sections' },
+                    { id: 'facebook_page' as const, label: 'Facebook Pages' },
+                    { id: 'facebook_id' as const, label: 'Facebook ID' },
+                  ] as const
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setLinkCategoryFilter(cat.id)}
+                    className={`px-2.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                      linkCategoryFilter === cat.id
+                        ? 'bg-indigo-700 text-white'
+                        : 'bg-white text-indigo-900 border border-indigo-200 hover:bg-indigo-50'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative md:w-72">
+                <Search className="w-3.5 h-3.5 text-violet-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={linkSearch}
+                  onChange={(e) => setLinkSearch(e.target.value)}
+                  placeholder="Search Facebook link or Gmail..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-violet-200 rounded-lg"
+                />
+              </div>
             </div>
-          </div>
 
           <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-violet-50/50 border-b border-violet-100 font-bold text-violet-950">
-                  <th className="py-3 px-4">Facebook Page Link</th>
+                  <th className="py-3 px-4">Facebook Link &amp; Section</th>
                   <th className="py-3 px-4">Submitted By Gmail</th>
                   <th className="py-3 px-4">Submitted On</th>
                   <th className="py-3 px-4">Amount &amp; Status</th>
@@ -1011,13 +1221,14 @@ export function AdminWorkTab({
                 {filteredPages.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-500">
-                      No Facebook page links match this filter.
+                      No Facebook links match this filter.
                     </td>
                   </tr>
                 ) : (
                   filteredPages.map((pg) => {
                     const owner = analytics.userMap.get(pg.userId);
                     const isToday = isPageSubmittedToday(pg, analytics.todayKey);
+                    const isId = pg.linkCategory === 'facebook_id';
                     return (
                       <tr key={pg.id} className="hover:bg-violet-50/30">
                         <td className="py-3 px-4 max-w-xs">
@@ -1030,8 +1241,19 @@ export function AdminWorkTab({
                             <span className="truncate">{pg.normalizedUrl}</span>
                             <ExternalLink className="w-3 h-3 shrink-0" />
                           </a>
-                          <div className="text-[11px] font-mono text-slate-500">
-                            Slot #{pg.slotIndex} / {pg.planPages} Pages
+                          <div className="mt-1 flex items-center gap-1.5 text-[11px] font-mono text-slate-500">
+                            <span
+                              className={`font-sans text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${
+                                isId
+                                  ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                  : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
+                              }`}
+                            >
+                              {isId ? 'Facebook ID' : 'Facebook Page'}
+                            </span>
+                            <span>
+                              {isId ? 'ID' : 'PG'} #{pg.slotIndex} / 300
+                            </span>
                           </div>
                         </td>
                         <td className="py-3 px-4">
@@ -1039,9 +1261,9 @@ export function AdminWorkTab({
                           <div className="text-[11px] text-slate-500">
                             {owner?.fullName || pg.userName} ({pg.userCode})
                           </div>
-                          {owner?.assignedPageName ? (
+                          {!isId && owner?.assignedPageName ? (
                             <div className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200">
-                              Name: {owner.assignedPageName}
+                              Keyword: {owner.assignedPageName}
                             </div>
                           ) : null}
                         </td>
@@ -1059,76 +1281,152 @@ export function AdminWorkTab({
                           <LinkAmountStatus amount={perLinkRate} status={pg.status} compact />
                         </td>
                         <td className="py-3 px-4">
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
-                            {pg.status === 'Pending Approval' ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={async () => {
+                          <div className="flex flex-col items-end gap-1.5">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {pg.status === 'Pending Approval' ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await adminUpdateFacebookPageStatus(
+                                        userProfile,
+                                        pg,
+                                        'Work Active',
+                                        '',
+                                      );
+                                      pushToast('success', 'Link Approved', pg.normalizedUrl);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    Approve
+                                  </button>
+                                  <input
+                                    type="text"
+                                    value={rejectReasons[pg.id] || ''}
+                                    onChange={(e) =>
+                                      setRejectReasons((prev) => ({
+                                        ...prev,
+                                        [pg.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Rejection reason..."
+                                    className="px-2.5 py-1.5 text-xs border border-rose-200 rounded-lg w-36 bg-white focus:outline-none focus:border-rose-400"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const reason = (
+                                        rejectReasons[pg.id] || 'Did not meet guidelines'
+                                      ).trim();
+                                      await adminUpdateFacebookPageStatus(
+                                        userProfile,
+                                        pg,
+                                        'Rejected',
+                                        reason,
+                                      );
+                                      pushToast('info', 'Link Rejected', reason);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg whitespace-nowrap"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    Reject
+                                  </button>
+                                </>
+                              ) : (
+                                <select
+                                  value={pg.status}
+                                  onChange={async (e) => {
+                                    const nextStatus = e.target.value as FacebookPageStatus;
+                                    const isNegative =
+                                      nextStatus === 'Rejected' ||
+                                      nextStatus === 'Page Deactivated' ||
+                                      nextStatus === 'Work Discontinued';
+                                    const nextReason = isNegative
+                                      ? (
+                                          rejectReasons[pg.id] ||
+                                          pg.rejectionReason ||
+                                          'Did not meet guidelines'
+                                        ).trim()
+                                      : '';
                                     await adminUpdateFacebookPageStatus(
                                       userProfile,
                                       pg,
-                                      'Work Active',
-                                      '',
+                                      nextStatus,
+                                      nextReason,
                                     );
-                                    pushToast('success', 'Link Approved', pg.normalizedUrl);
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  Approve
-                                </button>
-                                <input
-                                  type="text"
-                                  value={rejectReasons[pg.id] || ''}
-                                  onChange={(e) =>
-                                    setRejectReasons((prev) => ({
-                                      ...prev,
-                                      [pg.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Reason"
-                                  className="px-2 py-1.5 text-xs border border-violet-200 rounded-lg w-24"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await adminUpdateFacebookPageStatus(
-                                      userProfile,
-                                      pg,
-                                      'Rejected',
-                                      rejectReasons[pg.id] || 'Did not meet guidelines',
+                                    pushToast(
+                                      'success',
+                                      'Status Updated',
+                                      `Slot #${pg.slotIndex} → ${nextStatus}`,
                                     );
-                                    pushToast('info', 'Link Rejected', pg.normalizedUrl);
                                   }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg whitespace-nowrap"
+                                  className="px-2.5 py-1.5 text-xs font-bold bg-white border border-violet-200 rounded-lg"
                                 >
-                                  <X className="w-3.5 h-3.5" />
-                                  Reject
-                                </button>
-                              </>
-                            ) : (
-                              <select
-                                value={pg.status}
-                                onChange={async (e) => {
-                                  const nextStatus = e.target.value as FacebookPageStatus;
-                                  await adminUpdateFacebookPageStatus(
-                                    userProfile,
-                                    pg,
-                                    nextStatus,
-                                    rejectReasons[pg.id] || '',
-                                  );
-                                  pushToast('success', 'Status Updated', `Slot #${pg.slotIndex} → ${nextStatus}`);
-                                }}
-                                className="px-2.5 py-1.5 text-xs font-bold bg-white border border-violet-200 rounded-lg"
-                              >
-                                {PAGE_STATUS_OPTIONS.map((st) => (
-                                  <option key={st} value={st}>
-                                    {st}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
+                                  {PAGE_STATUS_OPTIONS.map((st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+
+                            {pg.status === 'Rejected' ||
+                            pg.status === 'Page Deactivated' ||
+                            pg.status === 'Work Discontinued' ||
+                            pg.rejectionReason ? (
+                              <div className="w-full max-w-[280px] text-left space-y-1.5">
+                                {pg.rejectionReason ? (
+                                  <div className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 leading-snug break-words">
+                                    <span className="font-extrabold">Reason:</span>{' '}
+                                    {pg.rejectionReason}
+                                  </div>
+                                ) : null}
+                                {pg.status === 'Rejected' ||
+                                pg.status === 'Page Deactivated' ||
+                                pg.status === 'Work Discontinued' ? (
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="text"
+                                      value={rejectReasons[pg.id] ?? pg.rejectionReason ?? ''}
+                                      onChange={(e) =>
+                                        setRejectReasons((prev) => ({
+                                          ...prev,
+                                          [pg.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Update rejection reason..."
+                                      className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white border border-rose-200 rounded-md focus:outline-none focus:border-rose-400"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const updatedReason = (
+                                          rejectReasons[pg.id] ??
+                                          pg.rejectionReason ??
+                                          ''
+                                        ).trim();
+                                        await adminUpdateFacebookPageStatus(
+                                          userProfile,
+                                          pg,
+                                          pg.status,
+                                          updatedReason,
+                                        );
+                                        pushToast(
+                                          'success',
+                                          'Rejection Reason Saved',
+                                          updatedReason || 'Cleared',
+                                        );
+                                      }}
+                                      className="px-2 py-1 text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-md whitespace-nowrap"
+                                    >
+                                      Save
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -1477,21 +1775,21 @@ export function AdminWorkTab({
   );
 }
 
-// ==================== 3. EMBEDDABLE TRAINING PAYMENTS & VIDEO EDITOR ====================
+// ==================== 3. EMBEDDABLE PLAN & LEGACY UTR PAYMENTS ====================
 export function AdminTrainingPaymentsSection({ data }: { data: AdminDataset }) {
   const { userProfile, pushToast } = useApp();
-  const [viewMode, setViewMode] = useState<'payments' | 'users'>('payments');
+  const [viewMode, setViewMode] = useState<'plan_payments' | 'legacy_payments' | 'users'>(
+    'plan_payments',
+  );
+  const [planFilter, setPlanFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>(
+    'pending',
+  );
   const [payFilter, setPayFilter] = useState<'pending' | 'verified' | 'rejected' | 'all'>('pending');
   const [userSearch, setUserSearch] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  if (!userProfile) return null;
-
-  const pendingPayments = data.trainingPurchases.filter((t) => t.status === 'pending');
-  const filteredPayments =
-    payFilter === 'all'
-      ? data.trainingPurchases
-      : data.trainingPurchases.filter((t) => t.status === payFilter);
+  const userMap = useMemo(() => new Map(data.users.map((u) => [u.uid, u])), [data.users]);
 
   const filteredUsers = useMemo(() => {
     if (!userSearch.trim()) return data.users;
@@ -1504,20 +1802,45 @@ export function AdminTrainingPaymentsSection({ data }: { data: AdminDataset }) {
     );
   }, [data.users, userSearch]);
 
+  if (!userProfile) return null;
+
+  const pendingPlanPayments = data.planPurchases.filter((p) => p.paymentStatus === 'pending');
+  const filteredPlanPayments =
+    planFilter === 'all'
+      ? data.planPurchases
+      : data.planPurchases.filter((p) => p.paymentStatus === planFilter);
+
+  const pendingLegacyPayments = data.trainingPurchases.filter((t) => t.status === 'pending');
+  const filteredLegacyPayments =
+    payFilter === 'all'
+      ? data.trainingPurchases
+      : data.trainingPurchases.filter((t) => t.status === payFilter);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 bg-white border border-violet-200 rounded-xl">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-white border border-violet-200 rounded-xl">
           <button
             type="button"
-            onClick={() => setViewMode('payments')}
+            onClick={() => setViewMode('plan_payments')}
             className={`px-3 py-1.5 text-xs font-bold rounded-lg ${
-              viewMode === 'payments'
+              viewMode === 'plan_payments'
                 ? 'bg-violet-600 text-white'
                 : 'text-slate-600 hover:text-violet-800'
             }`}
           >
-            UTR Payments ({pendingPayments.length} pending)
+            Plan Payments ({pendingPlanPayments.length} pending)
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('legacy_payments')}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg ${
+              viewMode === 'legacy_payments'
+                ? 'bg-violet-600 text-white'
+                : 'text-slate-600 hover:text-violet-800'
+            }`}
+          >
+            Legacy Training UTRs ({pendingLegacyPayments.length})
           </button>
           <button
             type="button"
@@ -1533,7 +1856,183 @@ export function AdminTrainingPaymentsSection({ data }: { data: AdminDataset }) {
         </div>
       </div>
 
-      {viewMode === 'payments' ? (
+      {viewMode === 'plan_payments' ? (
+        <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 bg-gradient-to-r from-violet-50 to-pink-50 border-b border-violet-100 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['pending', 'approved', 'rejected', 'all'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setPlanFilter(st)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg capitalize ${
+                    planFilter === st
+                      ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white'
+                      : 'bg-white text-violet-900 border border-violet-200'
+                  }`}
+                >
+                  {st}
+                  {st === 'pending' && pendingPlanPayments.length > 0
+                    ? ` (${pendingPlanPayments.length})`
+                    : ''}
+                </button>
+              ))}
+            </div>
+            <div className="text-xs font-mono text-slate-500">
+              {filteredPlanPayments.length} / {data.planPurchases.length}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-violet-50/50 border-b border-violet-100 font-bold text-violet-950">
+                  <th className="py-3 px-4">Gmail / User</th>
+                  <th className="py-3 px-4">Selected Plan</th>
+                  <th className="py-3 px-4 text-right">Paid Amount</th>
+                  <th className="py-3 px-4">UTR &amp; Receipt</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-violet-50">
+                {filteredPlanPayments.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-500">
+                      No plan payments in this filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredPlanPayments.map((p) => {
+                    const userRec = userMap.get(p.userId);
+                    const userEmail = userRec?.email || p.userCode;
+                    const isBusy = busyId === p.id;
+                    return (
+                      <tr key={p.id} className="hover:bg-violet-50/30">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-violet-900">{userEmail}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {p.userName} · <span className="font-mono">{p.userCode}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-violet-800 font-extrabold whitespace-nowrap">
+                            Unlimited Links Plan
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-slate-900">
+                          {p.planPrice > 0 ? formatINR(p.planPrice) : 'Free (₹0)'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-mono font-bold text-slate-800">
+                            {p.utrNumber || '—'}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                            <span>{formatTimestamp(p.createdAt)}</span>
+                            {p.receiptUrl ? (
+                              <a
+                                href={p.receiptUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-pink-600 font-bold hover:underline"
+                              >
+                                Receipt
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusText status={p.paymentStatus} />
+                        </td>
+                        <td className="py-3 px-4">
+                          {p.paymentStatus === 'pending' ? (
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              <input
+                                type="text"
+                                value={notes[p.id] || ''}
+                                onChange={(e) =>
+                                  setNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
+                                }
+                                placeholder="Note"
+                                className="px-2.5 py-1.5 text-xs bg-white border border-violet-200 rounded-lg w-32"
+                              />
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  setBusyId(p.id);
+                                  try {
+                                    await adminVerifyPlanPurchase(
+                                      userProfile,
+                                      p,
+                                      'approved',
+                                      notes[p.id] || 'Plan payment verified & unlocked',
+                                    );
+                                    pushToast(
+                                      'success',
+                                      'Plan Approved',
+                                      `${p.userName} unlocked for unlimited Facebook Page links!`,
+                                    );
+                                  } catch (err) {
+                                    pushToast(
+                                      'error',
+                                      'Approval Failed',
+                                      err instanceof Error ? err.message : 'Unable to approve plan.',
+                                    );
+                                  } finally {
+                                    setBusyId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Approve &amp; Unlock
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  setBusyId(p.id);
+                                  try {
+                                    await adminVerifyPlanPurchase(
+                                      userProfile,
+                                      p,
+                                      'rejected',
+                                      notes[p.id] || 'UTR not matched',
+                                    );
+                                    pushToast('info', 'Plan Rejected', `${p.userName} notified.`);
+                                  } catch (err) {
+                                    pushToast(
+                                      'error',
+                                      'Rejection Failed',
+                                      err instanceof Error ? err.message : 'Unable to reject plan.',
+                                    );
+                                  } finally {
+                                    setBusyId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 disabled:opacity-50 rounded-lg whitespace-nowrap"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                Reject
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="text-right text-slate-500">
+                              {p.adminNote || 'Processed'}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : viewMode === 'legacy_payments' ? (
         <div className="bg-white border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
           <div className="px-5 py-3.5 bg-gradient-to-r from-violet-50 to-pink-50 border-b border-violet-100 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
@@ -1549,14 +2048,14 @@ export function AdminTrainingPaymentsSection({ data }: { data: AdminDataset }) {
                   }`}
                 >
                   {st}
-                  {st === 'pending' && pendingPayments.length > 0
-                    ? ` (${pendingPayments.length})`
+                  {st === 'pending' && pendingLegacyPayments.length > 0
+                    ? ` (${pendingLegacyPayments.length})`
                     : ''}
                 </button>
               ))}
             </div>
             <div className="text-xs font-mono text-slate-500">
-              {filteredPayments.length} / {data.trainingPurchases.length}
+              {filteredLegacyPayments.length} / {data.trainingPurchases.length}
             </div>
           </div>
 
@@ -1572,14 +2071,14 @@ export function AdminTrainingPaymentsSection({ data }: { data: AdminDataset }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-violet-50">
-                {filteredPayments.length === 0 ? (
+                {filteredLegacyPayments.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-500">
-                      No payments in this filter.
+                      No legacy training payments in this filter.
                     </td>
                   </tr>
                 ) : (
-                  filteredPayments.map((p) => (
+                  filteredLegacyPayments.map((p) => (
                     <tr key={p.id} className="hover:bg-violet-50/30">
                       <td className="py-3 px-4">
                         <div className="font-bold text-violet-900">{p.userEmail}</div>
@@ -1958,319 +2457,5 @@ export function AdminTrainingEditorSection() {
         </div>
       </div>
     </form>
-  );
-}
-
-// ==================== 5. 7TH-DAY AUDIT (CLEAN EMBEDDABLE WORKSPACE) ====================
-export function AdminWeeklyVerificationTab({ data }: { data: AdminDataset }) {
-  const { userProfile, settings, pushToast } = useApp();
-  const [creatorSearch, setCreatorSearch] = useState('');
-  const [selectedUserId, setSelectedUserId] = useState('');
-  const [weekKey, setWeekKey] = useState(getCurrentWeekKey());
-  const [checkedPages, setCheckedPages] = useState<Record<string, boolean>>({});
-  const [adminNotes, setAdminNotes] = useState('');
-  const [approving, setApproving] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-
-  const userMap = useMemo(() => new Map(data.users.map((u) => [u.uid, u])), [data.users]);
-
-  const eligiblePlans = useMemo(() => {
-    const base = data.planPurchases.filter((p) => p.paymentStatus === 'approved');
-    if (!creatorSearch.trim()) return base;
-    const q = creatorSearch.toLowerCase();
-    return base.filter((p) => {
-      const email = userMap.get(p.userId)?.email || '';
-      return (
-        email.toLowerCase().includes(q) ||
-        (p.userName || '').toLowerCase().includes(q) ||
-        p.userCode.toLowerCase().includes(q)
-      );
-    });
-  }, [data.planPurchases, creatorSearch, userMap]);
-
-  if (!userProfile) return null;
-
-  const targetUser = userMap.get(selectedUserId) || null;
-  const targetPlan =
-    data.planPurchases.find((p) => p.paymentStatus === 'approved' && p.userId === selectedUserId) ||
-    null;
-
-  const userPages = targetPlan
-    ? data.facebookPages
-        .filter((p) => p.userId === selectedUserId && p.planPurchaseId === targetPlan.id)
-        .sort((a, b) => a.slotIndex - b.slotIndex)
-    : [];
-
-  const selectUserForAudit = (uid: string) => {
-    setSelectedUserId(uid);
-    const plan = data.planPurchases.find((p) => p.paymentStatus === 'approved' && p.userId === uid);
-    const pages = plan
-      ? data.facebookPages.filter((p) => p.userId === uid && p.planPurchaseId === plan.id)
-      : [];
-    const initialMap: Record<string, boolean> = {};
-    pages.forEach((p) => {
-      initialMap[p.id] = p.status === 'Work Active' || p.status === 'Approved';
-    });
-    setCheckedPages(initialMap);
-  };
-
-  const verifiedCount = userPages.filter((p) => checkedPages[p.id]).length;
-  const deactivatedCount = userPages.filter(
-    (p) => p.status === 'Page Deactivated' || p.status === 'Work Discontinued',
-  ).length;
-  const rejectedPagesCount = userPages.filter((p) => p.status === 'Rejected').length;
-
-  const currentVerificationRecord = data.weeklyVerifications.find(
-    (v) => v.userId === selectedUserId && v.weekKey === weekKey,
-  );
-  const alreadyApprovedForWeek = currentVerificationRecord?.status === 'approved';
-
-  const monthlyRate = targetPlan
-    ? targetPlan.planPages === 50
-      ? settings.plan50MonthlySalary
-      : targetPlan.planPages === 100
-        ? settings.plan100MonthlySalary
-        : settings.plan150MonthlySalary
-    : 0;
-  const weeklyCommRate = targetPlan
-    ? targetPlan.planPages === 50
-      ? settings.plan50WeeklyCommission
-      : targetPlan.planPages === 100
-        ? settings.plan100WeeklyCommission
-        : settings.plan150WeeklyCommission
-    : 0;
-
-  const previewSalary = targetPlan
-    ? calculateWeeklySalary(monthlyRate, targetPlan.planPages, verifiedCount)
-    : 0;
-  const previewCommission =
-    targetPlan && targetUser?.referredByUid
-      ? calculateWeeklyCommission(weeklyCommRate, targetPlan.planPages, verifiedCount)
-      : 0;
-
-  const handleApproveAndCredit = async () => {
-    if (!targetUser || !targetPlan) return;
-    setApproving(true);
-    try {
-      const res = await adminApproveWeeklyVerification({
-        admin: userProfile,
-        targetUser,
-        plan: targetPlan,
-        settings,
-        weekKey,
-        verifiedActivePages: verifiedCount,
-        deactivatedPages: deactivatedCount,
-        rejectedPages: rejectedPagesCount,
-        totalSubmittedPages: userPages.length,
-        adminNotes,
-      });
-      pushToast(
-        'success',
-        'Weekly Earnings Credited!',
-        `Credited ${formatINR(res.calculatedSalary)} to ${targetUser.email}${
-          res.calculatedCommission > 0
-            ? ` + ${formatINR(res.calculatedCommission)} affiliate commission.`
-            : '.'
-        }`,
-      );
-      setAdminNotes('');
-    } catch (err) {
-      pushToast('error', 'Audit Failed', err instanceof Error ? err.message : 'Unable to credit.');
-    } finally {
-      setApproving(false);
-    }
-  };
-
-  const handleRejectVerification = async () => {
-    if (!targetUser || !targetPlan) return;
-    setRejecting(true);
-    try {
-      await adminRejectWeeklyVerification({
-        admin: userProfile,
-        targetUser,
-        plan: targetPlan,
-        settings,
-        weekKey,
-        verifiedActivePages: verifiedCount,
-        deactivatedPages: deactivatedCount,
-        rejectedPages: rejectedPagesCount,
-        totalSubmittedPages: userPages.length,
-        adminNotes,
-      });
-      pushToast('info', 'Audit Rejected', `${targetUser.email} notified.`);
-      setAdminNotes('');
-    } catch (err) {
-      pushToast('error', 'Failed', err instanceof Error ? err.message : 'Unable to reject.');
-    } finally {
-      setRejecting(false);
-    }
-  };
-
-  return (
-    <div className="grid lg:grid-cols-12 gap-6 items-start">
-      <div className="lg:col-span-4 bg-white border-2 border-violet-100 rounded-2xl p-5 shadow-xs space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-extrabold text-slate-900">1. Select Gmail</h2>
-          <input
-            type="text"
-            value={weekKey}
-            onChange={(e) => setWeekKey(e.target.value)}
-            className="w-24 px-2 py-1 text-xs font-mono text-center bg-violet-50 border border-violet-200 rounded-lg"
-          />
-        </div>
-        <input
-          type="text"
-          value={creatorSearch}
-          onChange={(e) => setCreatorSearch(e.target.value)}
-          placeholder="Search Gmail or name..."
-          className="w-full px-3 py-2 text-xs bg-violet-50/40 border border-violet-200 rounded-xl"
-        />
-        <div className="divide-y divide-violet-50 border border-violet-100 rounded-xl max-h-[380px] overflow-y-auto">
-          {eligiblePlans.length === 0 ? (
-            <div className="p-5 text-center text-xs text-slate-500">
-              No active plan users yet.
-            </div>
-          ) : (
-            eligiblePlans.map((pl) => {
-              const email = userMap.get(pl.userId)?.email || pl.userCode;
-              const selected = selectedUserId === pl.userId;
-              return (
-                <button
-                  key={pl.id}
-                  type="button"
-                  onClick={() => selectUserForAudit(pl.userId)}
-                  className={`w-full text-left px-3.5 py-3 text-xs transition-colors ${
-                    selected
-                      ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white'
-                      : 'hover:bg-violet-50 text-slate-800'
-                  }`}
-                >
-                  <div className="font-bold truncate">{email}</div>
-                  <div className={`text-[11px] ${selected ? 'text-white/85' : 'text-slate-500'}`}>
-                    {pl.userName} · {pl.planPages} Pages
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      <div className="lg:col-span-8 bg-white border-2 border-violet-100 rounded-2xl p-6 shadow-xs space-y-5">
-        {!targetUser || !targetPlan ? (
-          <div className="py-12 text-center text-xs text-slate-500 space-y-2">
-            <Users className="w-8 h-8 text-violet-300 mx-auto" />
-            <div>Select a Gmail on the left to verify pages and credit weekly salary &amp; affiliate commission.</div>
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-violet-100">
-              <div>
-                <div className="text-base font-extrabold text-violet-950">{targetUser.email}</div>
-                <div className="text-xs text-slate-500">
-                  {targetUser.fullName} · {targetPlan.planPages} Pages Plan · Cycle {weekKey}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const m: Record<string, boolean> = {};
-                    userPages.forEach((p) => {
-                      m[p.id] = true;
-                    });
-                    setCheckedPages(m);
-                  }}
-                  className="px-3 py-1.5 text-xs font-bold text-violet-700 bg-violet-50 rounded-lg"
-                >
-                  Select All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCheckedPages({})}
-                  className="px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-100 rounded-lg"
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-
-            <div className="grid sm:grid-cols-3 gap-3">
-              <div className="bg-violet-50 border border-violet-200 rounded-xl p-3.5">
-                <div className="text-[11px] font-bold text-violet-700">Verified Pages</div>
-                <div className="text-xl font-extrabold font-mono text-slate-900 mt-0.5">
-                  {verifiedCount} / {targetPlan.planPages}
-                </div>
-              </div>
-              <div className="bg-pink-50 border border-pink-200 rounded-xl p-3.5">
-                <div className="text-[11px] font-bold text-pink-700">Weekly Salary Credit</div>
-                <div className="text-xl font-extrabold font-mono text-pink-600 mt-0.5">
-                  {formatINR(previewSalary)}
-                </div>
-              </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
-                <div className="text-[11px] font-bold text-emerald-700">Affiliate Commission</div>
-                <div className="text-xl font-extrabold font-mono text-emerald-700 mt-0.5">
-                  {formatINR(previewCommission)}
-                </div>
-              </div>
-            </div>
-
-            <div className="max-h-56 overflow-y-auto border border-violet-100 rounded-xl divide-y divide-violet-50">
-              {userPages.map((pg) => (
-                <label
-                  key={pg.id}
-                  className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-violet-50/40 cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(checkedPages[pg.id])}
-                      onChange={(e) =>
-                        setCheckedPages((prev) => ({ ...prev, [pg.id]: e.target.checked }))
-                      }
-                      className="accent-pink-600 rounded"
-                    />
-                    <span className="font-mono font-bold text-violet-700">#{pg.slotIndex}</span>
-                    <span className="font-mono text-slate-700 truncate">{pg.normalizedUrl}</span>
-                  </div>
-                  <StatusText status={pg.status} />
-                </label>
-              ))}
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-3 pt-2">
-              <input
-                type="text"
-                value={adminNotes}
-                onChange={(e) => setAdminNotes(e.target.value)}
-                placeholder="Admin audit note (optional)"
-                className="flex-1 px-3.5 py-2 text-xs border border-violet-200 rounded-xl"
-              />
-              <button
-                type="button"
-                disabled={approving || alreadyApprovedForWeek}
-                onClick={handleApproveAndCredit}
-                className="px-5 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-violet-600 to-pink-600 hover:from-violet-700 hover:to-pink-700 disabled:opacity-50 rounded-xl whitespace-nowrap"
-              >
-                {alreadyApprovedForWeek
-                  ? 'Already Credited'
-                  : approving
-                    ? 'Crediting...'
-                    : 'Approve & Credit Wallet'}
-              </button>
-              <button
-                type="button"
-                disabled={rejecting || alreadyApprovedForWeek}
-                onClick={handleRejectVerification}
-                className="px-4 py-2.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl whitespace-nowrap"
-              >
-                Reject
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
   );
 }

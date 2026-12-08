@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Ban,
   Building2,
@@ -20,6 +21,7 @@ import {
   ShieldCheck,
   Sparkles,
   Tag,
+  Trash2,
   User,
   UserCheck,
   UserPlus,
@@ -29,10 +31,13 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
+import { isBootstrapAdminEmail } from '../../lib/firebase';
 import {
   adminAdjustUserWallet,
   adminAssignOrChangeReferrer,
+  adminBulkApproveUserLinks,
   adminCreditAffiliateBonus,
+  adminDeleteUserCompletely,
   adminToggleUserAccountStatus,
   adminToggleUserTrainingAccess,
   adminUpdateFacebookPageStatus,
@@ -45,7 +50,6 @@ import type { UserProfile } from '../../types';
 import { LinkAmountStatus, StatusText } from '../CommonUI';
 import {
   computeAdminGmailAnalytics,
-  DAILY_ACTIVE_PAGE_THRESHOLD,
   isPageSubmittedToday,
 } from './adminAnalytics';
 import type { AdminDataset } from './useAdminData';
@@ -54,7 +58,7 @@ type UserFilterMode =
   | 'ALL'
   | 'WITH_REFS'
   | 'REFERRED'
-  | 'ACTIVE_50'
+  | 'ACTIVE_TODAY'
   | 'VERIFIED'
   | 'SUSPENDED';
 
@@ -94,6 +98,8 @@ export function AdminUserReferralInspector({
   const [quickBonusChildUid, setQuickBonusChildUid] = useState<string | null>(null);
   const [quickBonusAmt, setQuickBonusAmt] = useState('');
   const [quickBonusNote, setQuickBonusNote] = useState('');
+  const [pageRejectReasons, setPageRejectReasons] = useState<Record<string, string>>({});
+  const [deleteConfirmUser, setDeleteConfirmUser] = useState<UserProfile | null>(null);
 
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
   const perLinkRate = getPerLinkAmount(settings);
@@ -123,7 +129,7 @@ export function AdminUserReferralInspector({
 
       if (listFilter === 'WITH_REFS' && (!refRow || refRow.totalJoined === 0)) return false;
       if (listFilter === 'REFERRED' && !u.referredByUid) return false;
-      if (listFilter === 'ACTIVE_50' && !actRow?.isActiveToday) return false;
+      if (listFilter === 'ACTIVE_TODAY' && !actRow?.isActiveToday) return false;
       if (listFilter === 'VERIFIED' && !u.trainingVerified) return false;
       if (listFilter === 'SUSPENDED' && u.accountStatus !== 'suspended') return false;
 
@@ -214,17 +220,6 @@ export function AdminUserReferralInspector({
   const userDailySubmissions = useMemo(
     () => (selectedUser ? data.dailySubmissions.filter((s) => s.userId === selectedUser.uid) : []),
     [data.dailySubmissions, selectedUser],
-  );
-
-  const userVerifications = useMemo(
-    () =>
-      selectedUser ? data.weeklyVerifications.filter((v) => v.userId === selectedUser.uid) : [],
-    [data.weeklyVerifications, selectedUser],
-  );
-
-  const userSalaries = useMemo(
-    () => (selectedUser ? data.weeklySalaries.filter((s) => s.userId === selectedUser.uid) : []),
-    [data.weeklySalaries, selectedUser],
   );
 
   const userCommissionsReceived = useMemo(
@@ -420,6 +415,33 @@ export function AdminUserReferralInspector({
     }
   };
 
+  const canDeleteUser = (u: UserProfile) =>
+    u.uid !== adminUser.uid && !isBootstrapAdminEmail(u.email);
+
+  const handleConfirmDeleteUser = async () => {
+    if (!deleteConfirmUser) return;
+    const target = deleteConfirmUser;
+    setBusyAction('deleteUser');
+    try {
+      const res = await adminDeleteUserCompletely(adminUser, target);
+      setDeleteConfirmUser(null);
+      setBreadcrumbs((prev) => prev.filter((id) => id !== target.uid));
+      pushToast(
+        'success',
+        'User Permanently Deleted',
+        `${target.fullName} (${target.email}) ka saara data (${res.deletedRecords} records) delete ho gaya. Ab ye user dobara naye user ki tarah join kar sakta hai.`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        'Delete Failed',
+        err instanceof Error ? err.message : 'Could not delete user data.',
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const approvedCount = userPages.filter(
     (p) => p.status === 'Approved' || p.status === 'Work Active',
   ).length;
@@ -469,7 +491,7 @@ export function AdminUserReferralInspector({
                 { id: 'ALL', label: 'All' },
                 { id: 'WITH_REFS', label: 'Has Refs' },
                 { id: 'REFERRED', label: 'Referred' },
-                { id: 'ACTIVE_50', label: 'Active 50+' },
+                { id: 'ACTIVE_TODAY', label: 'Active Today' },
                 { id: 'VERIFIED', label: 'Verified' },
                 { id: 'SUSPENDED', label: 'Suspended' },
               ] as const
@@ -550,7 +572,7 @@ export function AdminUserReferralInspector({
                             isSelected ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-700'
                           }`}
                         >
-                          <Flame className="w-2.5 h-2.5" /> 50+
+                          <Flame className="w-2.5 h-2.5" /> Active
                         </span>
                       ) : null}
                     </div>
@@ -733,7 +755,7 @@ export function AdminUserReferralInspector({
                     </div>
                   </div>
 
-                  {/* Quick Plan Badge */}
+                  {/* Quick Plan Badge + Delete Action */}
                   <div className="shrink-0 flex sm:flex-col items-end gap-2">
                     <div className="px-3.5 py-2 rounded-xl bg-white/15 backdrop-blur-xs border border-white/25 text-right">
                       <div className="text-[10px] font-semibold text-white/80">Active Plan</div>
@@ -743,6 +765,17 @@ export function AdminUserReferralInspector({
                           : 'No Plan Yet'}
                       </div>
                     </div>
+                    {canDeleteUser(selectedUser) ? (
+                      <button
+                        type="button"
+                        disabled={busyAction === 'deleteUser'}
+                        onClick={() => setDeleteConfirmUser(selectedUser)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-extrabold text-white bg-rose-600/90 hover:bg-rose-700 border border-rose-300/50 rounded-xl shadow-xs transition-colors disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete User
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -812,10 +845,9 @@ export function AdminUserReferralInspector({
                   <div className="text-[10px] font-bold text-blue-700">Today Links</div>
                   <div className="text-lg font-extrabold font-mono tabular-nums text-blue-950 mt-0.5">
                     {selectedActivity?.todayCount || 0}
-                    <span className="text-xs text-blue-500">/{DAILY_ACTIVE_PAGE_THRESHOLD}</span>
                   </div>
                   <div className="text-[10px] font-semibold text-blue-700/80">
-                    {selectedActivity?.isActiveToday ? 'Active (50+)' : 'Below 50'}
+                    {selectedActivity?.isActiveToday ? 'Active Today' : 'No Links Today'}
                   </div>
                 </div>
 
@@ -974,10 +1006,6 @@ export function AdminUserReferralInspector({
                           (p.id === childUser?.activePlanPurchaseId || p.paymentStatus === 'approved'),
                       );
                       const childSubs = data.dailySubmissions.filter((s) => s.userId === child.uid);
-                      const pct = Math.min(
-                        100,
-                        Math.round((child.todayLinks / DAILY_ACTIVE_PAGE_THRESHOLD) * 100),
-                      );
                       const currentRefStatus = child.referralRecord?.status || 'pending';
                       const bonusOpen = quickBonusChildUid === child.uid;
 
@@ -1038,7 +1066,7 @@ export function AdminUserReferralInspector({
                                       : `Payment: ${childUser?.trainingStatus || 'Not Paid'}`}
                                   </span>
                                   <span className="px-2 py-0.5 rounded-md font-bold bg-blue-50 text-blue-700 border border-blue-200 font-mono">
-                                    {child.planPages ? `${child.planPages} Pages Plan` : 'No Plan'}
+                                    {child.planPages ? 'Active Plan' : 'No Plan'}
                                     {childPlan?.workStarted ? ' · Work Live' : ''}
                                   </span>
                                   <span className="px-2 py-0.5 rounded-md font-bold bg-slate-100 text-slate-700 font-mono">
@@ -1057,32 +1085,18 @@ export function AdminUserReferralInspector({
                               </div>
                             </div>
 
-                            {/* Right side: Daily 50+ Progress + Commission + Controls */}
+                            {/* Right side: Today Links + Commission + Controls */}
                             <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
-                              <div className="w-36">
-                                <div className="flex items-center justify-between text-[11px] font-mono font-bold mb-1">
-                                  <span
-                                    className={
-                                      child.isActiveToday ? 'text-emerald-700' : 'text-slate-700'
-                                    }
-                                  >
-                                    Today: {child.todayLinks}/{DAILY_ACTIVE_PAGE_THRESHOLD}
-                                  </span>
-                                  <span className="text-slate-400">{pct}%</span>
+                              <div className="text-left sm:text-right">
+                                <div
+                                  className={`text-xs font-mono font-bold ${
+                                    child.isActiveToday ? 'text-emerald-700' : 'text-slate-700'
+                                  }`}
+                                >
+                                  Today: {child.todayLinks} {child.todayLinks === 1 ? 'link' : 'links'}
                                 </div>
-                                <div className="h-2 bg-violet-100 rounded-full overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full ${
-                                      child.isActiveToday
-                                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
-                                        : 'bg-gradient-to-r from-violet-600 to-pink-500'
-                                    }`}
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </div>
-                                <div className="text-[10px] font-mono text-emerald-700 font-bold mt-1">
-                                  Earned: {formatINR(child.totalCommissionEarned)} (Last wk:{' '}
-                                  {formatINR(child.lastWeekCommission)})
+                                <div className="text-[10px] font-mono text-emerald-700 font-bold mt-0.5">
+                                  Earned: {formatINR(child.totalCommissionEarned)}
                                 </div>
                               </div>
 
@@ -1280,7 +1294,47 @@ export function AdminUserReferralInspector({
                         · Rejected: {rejectedCount}
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {pendingCount > 0 ? (
+                        <button
+                          type="button"
+                          disabled={busyAction === 'bulk_approve_links'}
+                          onClick={async () => {
+                            if (!selectedUser) return;
+                            setBusyAction('bulk_approve_links');
+                            try {
+                              const res = await adminBulkApproveUserLinks(
+                                adminUser,
+                                selectedUser,
+                                userPages,
+                              );
+                              pushToast(
+                                'success',
+                                `${res.approvedCount} Links Approved!`,
+                                `${selectedUser.email} ke sabhi pending links approve ho gaye${
+                                  res.totalCommissionCredited > 0
+                                    ? ` (Affiliate +${formatINR(res.totalCommissionCredited)})`
+                                    : ''
+                                }.`,
+                              );
+                            } catch (err) {
+                              pushToast(
+                                'error',
+                                'Bulk Approve Failed',
+                                err instanceof Error ? err.message : 'Unable to approve all links.',
+                              );
+                            } finally {
+                              setBusyAction(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 disabled:opacity-55 rounded-lg shadow-xs whitespace-nowrap transition-all"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {busyAction === 'bulk_approve_links'
+                            ? 'Approving...'
+                            : `Approve All (${pendingCount})`}
+                        </button>
+                      ) : null}
                       {(
                         [
                           { id: 'ALL', label: 'All' },
@@ -1333,8 +1387,12 @@ export function AdminUserReferralInspector({
                               </a>
                               <div className="text-[10px] text-slate-500">
                                 {formatTimestamp(pg.createdAt)} · Plan {pg.planPages}P
-                                {pg.rejectionReason ? ` · Reason: ${pg.rejectionReason}` : ''}
                               </div>
+                              {pg.rejectionReason ? (
+                                <div className="mt-1 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2 py-1">
+                                  Rejected Reason: {pg.rejectionReason}
+                                </div>
+                              ) : null}
                             </div>
                           </div>
 
@@ -1344,7 +1402,7 @@ export function AdminUserReferralInspector({
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await adminUpdateFacebookPageStatus(adminUser, pg, 'Work Active');
+                                  await adminUpdateFacebookPageStatus(adminUser, pg, 'Work Active', '');
                                   pushToast('success', 'Link Approved', `Slot #${pg.slotIndex} active.`);
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
@@ -1353,21 +1411,38 @@ export function AdminUserReferralInspector({
                               </button>
                             ) : null}
                             {pg.status !== 'Rejected' ? (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await adminUpdateFacebookPageStatus(
-                                    adminUser,
-                                    pg,
-                                    'Rejected',
-                                    'Rejected by Admin from User Inspector',
-                                  );
-                                  pushToast('info', 'Link Rejected', `Slot #${pg.slotIndex} rejected.`);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg"
-                              >
-                                <X className="w-3 h-3" /> Reject
-                              </button>
+                              <>
+                                <input
+                                  type="text"
+                                  value={pageRejectReasons[pg.id] || ''}
+                                  onChange={(e) =>
+                                    setPageRejectReasons((prev) => ({
+                                      ...prev,
+                                      [pg.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Reject reason..."
+                                  className="px-2 py-1 text-[11px] border border-rose-200 rounded-lg w-32 bg-white"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const reason = (
+                                      pageRejectReasons[pg.id] || 'Did not meet guidelines'
+                                    ).trim();
+                                    await adminUpdateFacebookPageStatus(
+                                      adminUser,
+                                      pg,
+                                      'Rejected',
+                                      reason,
+                                    );
+                                    pushToast('info', 'Link Rejected', reason);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg"
+                                >
+                                  <X className="w-3 h-3" /> Reject
+                                </button>
+                              </>
                             ) : null}
                           </div>
                         </div>
@@ -1376,8 +1451,8 @@ export function AdminUserReferralInspector({
                   </div>
                 </div>
 
-                {/* Daily Work Proof Submissions & Weekly Verifications */}
-                <div className="grid md:grid-cols-2 gap-4">
+                {/* Daily Work Proof Submissions */}
+                <div>
                   <div className="bg-white/95 border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
                     <div className="px-4 py-3 bg-indigo-50/70 border-b border-violet-100 text-xs font-extrabold text-violet-950">
                       Daily Work Proofs ({userDailySubmissions.length})
@@ -1442,40 +1517,6 @@ export function AdminUserReferralInspector({
                                 </button>
                               </div>
                             ) : null}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="bg-white/95 border-2 border-violet-100 rounded-2xl overflow-hidden shadow-xs">
-                    <div className="px-4 py-3 bg-emerald-50/70 border-b border-violet-100 text-xs font-extrabold text-violet-950">
-                      7th-Day Audits &amp; Salary Credits ({userVerifications.length} /{' '}
-                      {userSalaries.length})
-                    </div>
-                    <div className="divide-y divide-violet-50 max-h-64 overflow-y-auto">
-                      {userVerifications.length === 0 && userSalaries.length === 0 ? (
-                        <div className="p-6 text-center text-xs text-slate-500">
-                          No weekly verifications or salary payouts yet.
-                        </div>
-                      ) : (
-                        userVerifications.map((v) => (
-                          <div
-                            key={v.id}
-                            className="p-3.5 text-xs flex items-center justify-between gap-2"
-                          >
-                            <div>
-                              <div className="font-mono font-bold text-slate-900">
-                                Week {v.weekKey} · {v.verifiedActivePages}/{v.planPages} Active
-                              </div>
-                              <div className="text-[11px] text-emerald-700 font-mono font-bold">
-                                Salary: {formatINR(v.calculatedSalary)}
-                                {v.calculatedCommission > 0
-                                  ? ` · Ref Comm: ${formatINR(v.calculatedCommission)}`
-                                  : ''}
-                              </div>
-                            </div>
-                            <StatusText status={v.status} />
                           </div>
                         ))
                       )}
@@ -1854,11 +1895,110 @@ export function AdminUserReferralInspector({
                     </button>
                   </form>
                 </div>
+
+                {/* Danger Zone: Permanently Delete User (Reset to Unknown New User) */}
+                <div className="bg-rose-50/80 border-2 border-rose-200 rounded-3xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-extrabold text-rose-900 flex items-center gap-1.5">
+                      <Trash2 className="w-4 h-4 text-rose-600" />
+                      Delete User Completely (Reset to Fresh New User)
+                    </h3>
+                    <p className="text-xs text-rose-800/90 max-w-xl">
+                      Is user ka poora data (Profile, Wallet, Submitted Links, Duplicate Link Locks,
+                      Plans, Training Payment, Referrals, Notifications aur Bank/UPI details)
+                      permanently delete ho jayega. User block nahi hoga — wo chahe to dobara bilkul
+                      naye user ki tarah fresh account start kar sakta hai.
+                    </p>
+                  </div>
+                  {canDeleteUser(selectedUser) ? (
+                    <button
+                      type="button"
+                      disabled={busyAction === 'deleteUser'}
+                      onClick={() => setDeleteConfirmUser(selectedUser)}
+                      className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-xl shadow-sm transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      {busyAction === 'deleteUser' ? 'Deleting...' : 'Delete User Data'}
+                    </button>
+                  ) : (
+                    <span className="shrink-0 text-[11px] font-bold text-rose-700 bg-white border border-rose-200 px-3 py-1.5 rounded-xl">
+                      Primary Admin Protected
+                    </span>
+                  )}
+                </div>
               </div>
             ) : null}
           </motion.div>
         )}
       </div>
+
+      {/* Delete User Confirmation Modal */}
+      {deleteConfirmUser ? (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            if (busyAction !== 'deleteUser') setDeleteConfirmUser(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-white border-2 border-rose-200 rounded-3xl p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-extrabold text-slate-900">
+                  User Data Permanently Delete Karein?
+                </h3>
+                <p className="text-xs text-slate-600 mt-1">
+                  Ye action undo nahi ho sakta. Niche diye user ka saara database record wipe ho
+                  jayega:
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-rose-50/70 border border-rose-200 p-3.5 text-xs space-y-1">
+              <div className="font-extrabold text-slate-900">{deleteConfirmUser.fullName}</div>
+              <div className="text-rose-700 font-semibold break-all">{deleteConfirmUser.email}</div>
+              <div className="font-mono text-[11px] text-slate-600">
+                ID: {deleteConfirmUser.userCode} · Ref: {deleteConfirmUser.referralCode}
+              </div>
+            </div>
+
+            <ul className="text-xs text-slate-600 space-y-1.5 list-disc pl-4">
+              <li>Profile, Wallet balance, Transactions, Bank/UPI aur Withdrawals delete honge.</li>
+              <li>Saare submitted Facebook links aur unke duplicate locks clear ho jayenge.</li>
+              <li>Assigned page name wapas Name Pool me available ho jayega.</li>
+              <li className="font-semibold text-emerald-700">
+                User block nahi hoga — dobara login karte hi bilkul naye user ki tarah fresh shuru
+                hoga.
+              </li>
+            </ul>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={busyAction === 'deleteUser'}
+                onClick={() => setDeleteConfirmUser(null)}
+                className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyAction === 'deleteUser'}
+                onClick={handleConfirmDeleteUser}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-sm disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {busyAction === 'deleteUser' ? 'Deleting All Data...' : 'Yes, Delete Completely'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

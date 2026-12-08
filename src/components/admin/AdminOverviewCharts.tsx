@@ -8,7 +8,6 @@ import {
   Cell,
   Pie,
   PieChart,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -17,7 +16,6 @@ import {
 import { formatINR } from '../../lib/utils';
 import {
   computeAdminGmailAnalytics,
-  DAILY_ACTIVE_PAGE_THRESHOLD,
   getDateKeyFromMs,
   toMillis,
 } from './adminAnalytics';
@@ -47,7 +45,7 @@ export function AdminOverviewCharts({
 }) {
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
 
-  // 1. 7-Day Daily Links Submitted + Active Users (>=50 pages/day) Trend
+  // 1. Daily Links Submitted + Active Creators Trend
   const dailyTrend = useMemo(() => {
     const days = getLast7Days();
     const countsPerDayUser = new Map<string, Map<string, number>>();
@@ -67,30 +65,22 @@ export function AdminOverviewCharts({
 
     return days.map((d) => {
       const uMap = countsPerDayUser.get(d.key)!;
-      let active50 = 0;
-      uMap.forEach((cnt) => {
-        if (cnt >= DAILY_ACTIVE_PAGE_THRESHOLD) active50 += 1;
-      });
       return {
         label: d.label,
         links: linksByDay.get(d.key) || 0,
-        activeUsers: active50,
+        activeUsers: uMap.size,
       };
     });
   }, [data.facebookPages]);
 
-  // 2. Today's Active Users (>=50 pages today) vs Below 50 vs 0 Submitted Donut
+  // 2. Today's Active Creators vs 0 Submitted Donut
   const activeDonut = useMemo(() => {
-    const active50 = analytics.activeUsersToday.length;
-    const partial = analytics.gmailRows.filter(
-      (r) => r.todayCount > 0 && r.todayCount < DAILY_ACTIVE_PAGE_THRESHOLD,
-    ).length;
+    const activeToday = analytics.activeUsersToday.length;
     const zeroToday = analytics.gmailRows.filter((r) => r.todayCount === 0).length;
     return {
       total: analytics.gmailRows.length,
       slices: [
-        { name: 'Active (50+ Today)', value: active50, color: '#7c3aed' },
-        { name: 'Working (<50 Today)', value: partial, color: '#ec4899' },
+        { name: 'Active Today', value: activeToday, color: '#7c3aed' },
         { name: '0 Submitted Today', value: zeroToday, color: '#e9d5ff' },
       ],
     };
@@ -134,16 +124,16 @@ export function AdminOverviewCharts({
 
   return (
     <div className="space-y-5">
-      {/* Row 1: 7-Day Daily Submissions Trend (8 cols) + Active 50+ Today Donut (4 cols) */}
+      {/* Row 1: Daily Submissions Trend (8 cols) + Active Today Donut (4 cols) */}
       <div className="grid lg:grid-cols-12 gap-5 items-stretch">
         <div className="lg:col-span-8 bg-white border-2 border-violet-100 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
           <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">
-                Last 7 Days Link Submissions &amp; Active Users (50+/day)
+                Recent Link Submissions &amp; Active Creators
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Daily total Facebook links submitted aur kitne users ne 50+ daily target complete kiya.
+                Daily total Facebook links submitted aur kitne creators active rahe.
               </p>
             </div>
             <div className="flex items-center gap-4 text-xs text-slate-600 font-semibold">
@@ -153,7 +143,7 @@ export function AdminOverviewCharts({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-pink-500" />
-                Active Users (50+)
+                Active Creators
               </span>
             </div>
           </div>
@@ -203,7 +193,7 @@ export function AdminOverviewCharts({
                 <Area
                   type="monotone"
                   dataKey="activeUsers"
-                  name="Active Users (50+)"
+                  name="Active Creators"
                   stroke="#ec4899"
                   strokeWidth={2.5}
                   fill="url(#vpGradActive)"
@@ -213,15 +203,15 @@ export function AdminOverviewCharts({
           </div>
         </div>
 
-        {/* Active Users Today (>=50 pages) Donut */}
+        {/* Active Creators Today Donut */}
         <div className="lg:col-span-4 bg-white border-2 border-pink-100 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2 mb-2">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">
-                Today&apos;s Active Users (50+ Rule)
+                Today&apos;s Active Creators
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Daily 50+ pages = Active User
+                Creators who submitted links today
               </p>
             </div>
             <button
@@ -267,7 +257,7 @@ export function AdminOverviewCharts({
               <span className="text-2xl font-extrabold font-mono tabular-nums text-violet-700">
                 {analytics.activeUsersToday.length}
               </span>
-              <span className="text-[11px] font-semibold text-pink-600">Active (50+)</span>
+              <span className="text-[11px] font-semibold text-pink-600">Active Today</span>
             </div>
           </div>
 
@@ -303,7 +293,7 @@ export function AdminOverviewCharts({
                 Today&apos;s Submitted Pages per Gmail
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Aaj kis Gmail ne kitne links submit kiye (dashed line = 50 active target).
+                Aaj kis Gmail ne kitne links submit kiye.
               </p>
             </div>
             <button
@@ -335,17 +325,6 @@ export function AdminOverviewCharts({
                     tick={{ fontSize: 11, fill: '#6b21a8' }}
                     axisLine={false}
                     tickLine={false}
-                  />
-                  <ReferenceLine
-                    y={DAILY_ACTIVE_PAGE_THRESHOLD}
-                    stroke="#db2777"
-                    strokeDasharray="4 4"
-                    label={{
-                      value: '50 Active Target',
-                      position: 'insideTopRight',
-                      fill: '#db2777',
-                      fontSize: 10,
-                    }}
                   />
                   <Tooltip
                     formatter={(value: unknown) => [Number(value) || 0, 'Links Today']}

@@ -1,32 +1,34 @@
 import { Timestamp } from 'firebase/firestore';
-import type { AdminSettings, PlanPagesCount } from '../types';
+import type { AdminSettings, PlanCardConfig, PlanPagesCount, TelegramCardsConfig } from '../types';
 
 export const DEFAULT_TRAINING_BANNER = '/src/assets/images/training_banner_hero_1795276292526.jpg';
 export const AUTH_SHOWCASE_IMAGE = '/src/assets/images/auth_editorial_workspace_1795276290450.jpg';
 
+export const MAX_LINKS_PER_SECTION = 300;
+
 export const DUPLICATE_FB_ERROR_MESSAGE =
-  'This Facebook Page URL has already been submitted by another user or is already registered in the system. Duplicate links are not allowed.';
+  'Ye link pehle hi submit ho chuki hai, kripya koi aur link daalein. (Duplicate links are not allowed.)';
 
 export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   trainingTitle: 'Facebook Pages Monetization & Daily Video Publishing Mastery',
   trainingDescription:
-    'Complete step-by-step operational training covering compliant Facebook Page setup, daily video formatting, copyright-safe publishing workflows, 7-day verification protocols, and how to scale across 50, 100, or 150 active pages for consistent weekly salary and direct affiliate earnings.',
+    'Complete step-by-step operational training covering compliant Facebook Page setup, daily video formatting, copyright-safe publishing workflows, and how to submit unlimited unique Facebook Pages under our single work plan for instant per-link earnings and direct affiliate commissions.',
   trainingBenefits: [
     'Lifetime access to updated Facebook Page publishing SOPs and daily video checklists',
-    'Unlocks enrollment into 50 Pages (₹5,500/mo), 100 Pages (₹11,500/mo), and 150 Pages (₹18,000/mo) work plans',
-    'Direct Affiliate Partner activation earning ₹200–₹750 weekly per active referred creator',
-    '7-day manual quality audit protection so every verified active page earns accurate pro-rata salary',
-    'Priority onboarding review and dedicated Bank / UPI weekly payout support',
+    'Unlocks our single Unlimited Links Work Plan — submit unlimited unique Facebook Page links with zero extra fees',
+    'Direct Affiliate Partner activation earning instant commission per approved referred link',
+    'Transparent per-link approval workflow so every verified link credits your wallet directly',
+    'Priority onboarding review and dedicated Bank / UPI payout support',
   ],
   trainingAccessDetails:
-    'One-time verification fee. Once your payment is verified by Admin, your Training Access and Main Dashboard remain unlocked permanently with zero renewal charges.',
+    'One-time plan fee. Once your payment is verified by Admin, your Unlimited Links Work Plan and Training Videos remain unlocked permanently with zero extra charges.',
   trainingContentModules: [
     {
       id: 'mod-1',
       title: '01. Facebook Page Setup & Compliance Checklist',
       duration: '14 min',
       summary:
-        'Configure page category, bio, profile branding, and Page Quality hygiene so pages stay active through all 7 days of each work cycle.',
+        'Configure page category, bio, profile branding, and Page Quality hygiene so pages stay active and compliant.',
       videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     },
     {
@@ -39,10 +41,10 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
     },
     {
       id: 'mod-3',
-      title: '03. Submitting Proof & Passing the 7th-Day Verification',
+      title: '03. Submitting Links & Bank/UPI Withdrawals',
       duration: '12 min',
       summary:
-        'How daily logs are reviewed on Day 7, how pro-rata weekly salary is computed, and how to submit Bank/UPI withdrawal requests on Day 8.',
+        'How submitted links are approved by Admin, how per-link earnings and affiliate commissions credit to your wallet, and how to request Bank/UPI payouts.',
       videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     },
   ],
@@ -53,9 +55,9 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   paymentMerchantName: 'Facebook Earner Operations',
   paymentInstructions:
     'Scan the QR code using GPay, PhonePe, Paytm, or any UPI app, pay the exact amount shown, and submit your 12-digit UTR / Reference Number below for Admin verification.',
-  plan50Price: 0,
-  plan100Price: 0,
-  plan150Price: 0,
+  plan50Price: 299,
+  plan100Price: 499,
+  plan150Price: 699,
   plan50MonthlySalary: 5500,
   plan100MonthlySalary: 11500,
   plan150MonthlySalary: 18000,
@@ -63,18 +65,165 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   plan100WeeklyCommission: 500,
   plan150WeeklyCommission: 750,
   perLinkAmount: 1.5,
+  affiliateCommissionPercent: 10,
   minWithdrawalLimit: 500,
   weeklyPayoutDay: 'Sunday',
   weeklyPayoutTime: '10:00 AM - 08:00 PM IST',
   workDurationDays: 7,
   workInstructionsGlobal:
-    '1. Upload ONLY the official Admin reference video assigned for today.\n2. Do not upload third-party, unrelated, or watermarked content.\n3. Submit your live Facebook post link inside the Daily Work tab before 11:30 PM IST.\n4. All 7 days of activity are audited on Day 7 before Weekly Salary and Affiliate Commission are credited to your Wallet.',
+    '1. Upload ONLY the official Admin reference video assigned for today.\n2. Do not upload third-party, unrelated, or watermarked content.\n3. Submit your live Facebook links cleanly inside your Dashboard.\n4. Every approved link credits earnings and affiliate commission directly to your Wallet.',
+  workMaterialTelegram: '',
+  customerSupportTelegram: '',
+  telegramCardsConfig: {
+    workMaterialLabel: 'Telegram · Work Material',
+    workMaterialTitle: 'Work Material',
+    workMaterialDescription: 'Get daily work material, videos, and guidelines directly on Telegram.',
+    workMaterialButtonText: 'Open Work Material',
+    workMaterialEmptyText: 'Work Material Telegram username will be updated by Admin shortly.',
+    customerSupportLabel: 'Telegram · Customer Support',
+    customerSupportTitle: 'Customer Support',
+    customerSupportDescription:
+      'Need fast help with link approvals, rejected links, or withdrawals? Message us on Telegram.',
+    customerSupportButtonText: 'Contact Support',
+    customerSupportEmptyText: 'Customer Support Telegram username will be updated by Admin shortly.',
+  },
+  planCardConfig: {
+    badgeText: 'Single Official Work Plan · Zero Extra Fees',
+    planTitle: 'Unlimited Links Page Management Plan',
+    activeBadgeText: 'Active · Unlimited Links Unlocked',
+    pendingBadgeText: 'Payment Pending Verification',
+    feeCardLabel: 'One-Time Plan Fee',
+    feeCardFreeText: 'Free (₹0)',
+    feeCardNote: 'Pay once, no extra charge',
+    linksCardLabel: 'Facebook Page Links',
+    linksCardValue: 'Unlimited',
+    linksCardNote: 'Submit as many as you want',
+    perLinkCardLabel: 'Per-Link Rate',
+    perLinkCardNote: 'Per approved Facebook link',
+    affiliateCardLabel: 'Affiliate Commission',
+    affiliateCardUnit: '/ page',
+    affiliateCardNote: '{amount} per approved page',
+    activatePaidButtonText: 'Activate Plan & Pay {fee}',
+    activateFreeButtonText: 'Activate Work Plan (₹0)',
+    pendingButtonText: 'View Pending Payment →',
+    activeButtonText: 'Submit Links ({count} Added) ↓',
+  },
 };
+
+export const DEFAULT_TELEGRAM_CARDS_CONFIG: TelegramCardsConfig =
+  DEFAULT_ADMIN_SETTINGS.telegramCardsConfig!;
+
+export const DEFAULT_PLAN_CARD_CONFIG: PlanCardConfig =
+  DEFAULT_ADMIN_SETTINGS.planCardConfig!;
+
+export function sanitizeTelegramCardsConfig(
+  input?: Partial<TelegramCardsConfig> | null,
+): TelegramCardsConfig {
+  const src = input || {};
+  const def = DEFAULT_TELEGRAM_CARDS_CONFIG;
+  const cleanStr = (val: unknown, fallback: string, maxLen: number) => {
+    const s = typeof val === 'string' ? val.trim() : '';
+    return (s || fallback).slice(0, maxLen);
+  };
+  return {
+    workMaterialLabel: cleanStr(src.workMaterialLabel, def.workMaterialLabel, 100),
+    workMaterialTitle: cleanStr(src.workMaterialTitle, def.workMaterialTitle, 120),
+    workMaterialDescription: cleanStr(src.workMaterialDescription, def.workMaterialDescription, 600),
+    workMaterialButtonText: cleanStr(src.workMaterialButtonText, def.workMaterialButtonText, 80),
+    workMaterialEmptyText: cleanStr(src.workMaterialEmptyText, def.workMaterialEmptyText, 300),
+    customerSupportLabel: cleanStr(src.customerSupportLabel, def.customerSupportLabel, 100),
+    customerSupportTitle: cleanStr(src.customerSupportTitle, def.customerSupportTitle, 120),
+    customerSupportDescription: cleanStr(
+      src.customerSupportDescription,
+      def.customerSupportDescription,
+      600,
+    ),
+    customerSupportButtonText: cleanStr(
+      src.customerSupportButtonText,
+      def.customerSupportButtonText,
+      80,
+    ),
+    customerSupportEmptyText: cleanStr(
+      src.customerSupportEmptyText,
+      def.customerSupportEmptyText,
+      300,
+    ),
+  };
+}
+
+export function sanitizePlanCardConfig(
+  input?: Partial<PlanCardConfig> | null,
+): PlanCardConfig {
+  const src = input || {};
+  const def = DEFAULT_PLAN_CARD_CONFIG;
+  const cleanStr = (val: unknown, fallback: string, maxLen: number) => {
+    const s = typeof val === 'string' ? val.trim() : '';
+    return (s || fallback).slice(0, maxLen);
+  };
+  return {
+    badgeText: cleanStr(src.badgeText, def.badgeText, 120),
+    planTitle: cleanStr(src.planTitle, def.planTitle, 140),
+    activeBadgeText: cleanStr(src.activeBadgeText, def.activeBadgeText, 100),
+    pendingBadgeText: cleanStr(src.pendingBadgeText, def.pendingBadgeText, 100),
+    feeCardLabel: cleanStr(src.feeCardLabel, def.feeCardLabel, 80),
+    feeCardFreeText: cleanStr(src.feeCardFreeText, def.feeCardFreeText, 80),
+    feeCardNote: cleanStr(src.feeCardNote, def.feeCardNote, 160),
+    linksCardLabel: cleanStr(src.linksCardLabel, def.linksCardLabel, 80),
+    linksCardValue: cleanStr(src.linksCardValue, def.linksCardValue, 80),
+    linksCardNote: cleanStr(src.linksCardNote, def.linksCardNote, 160),
+    perLinkCardLabel: cleanStr(src.perLinkCardLabel, def.perLinkCardLabel, 80),
+    perLinkCardNote: cleanStr(src.perLinkCardNote, def.perLinkCardNote, 160),
+    affiliateCardLabel: cleanStr(src.affiliateCardLabel, def.affiliateCardLabel, 80),
+    affiliateCardUnit: cleanStr(src.affiliateCardUnit, def.affiliateCardUnit, 40),
+    affiliateCardNote: cleanStr(src.affiliateCardNote, def.affiliateCardNote, 160),
+    activatePaidButtonText: cleanStr(src.activatePaidButtonText, def.activatePaidButtonText, 100),
+    activateFreeButtonText: cleanStr(src.activateFreeButtonText, def.activateFreeButtonText, 100),
+    pendingButtonText: cleanStr(src.pendingButtonText, def.pendingButtonText, 100),
+    activeButtonText: cleanStr(src.activeButtonText, def.activeButtonText, 100),
+  };
+}
+
+export function normalizeTelegramUsername(input?: string): string {
+  if (!input) return '';
+  let cleaned = input.trim();
+  cleaned = cleaned.replace(/^https?:\/\/(www\.)?(t\.me|telegram\.me)\//i, '');
+  cleaned = cleaned.replace(/^(t\.me|telegram\.me)\//i, '');
+  cleaned = cleaned.split(/[/?#]/)[0] || '';
+  cleaned = cleaned.replace(/^@+/, '');
+  cleaned = cleaned.replace(/[^a-zA-Z0-9_]/g, '');
+  return cleaned.slice(0, 64);
+}
+
+export function formatTelegramHandle(input?: string): string {
+  const clean = normalizeTelegramUsername(input);
+  return clean ? `@${clean}` : '';
+}
+
+export function getTelegramUrl(input?: string): string {
+  const clean = normalizeTelegramUsername(input);
+  return clean ? `https://t.me/${clean}` : '';
+}
 
 export function getPerLinkAmount(settings: AdminSettings): number {
   return typeof settings.perLinkAmount === 'number' && Number.isFinite(settings.perLinkAmount)
     ? Math.max(0, settings.perLinkAmount)
     : 1.5;
+}
+
+export function getAffiliateCommissionPercent(settings: AdminSettings): number {
+  if (
+    typeof settings.affiliateCommissionPercent === 'number' &&
+    Number.isFinite(settings.affiliateCommissionPercent)
+  ) {
+    return Math.max(0, Math.min(100, round2(settings.affiliateCommissionPercent)));
+  }
+  return 10;
+}
+
+export function getPerApprovedPageCommission(settings: AdminSettings): number {
+  const perLink = getPerLinkAmount(settings);
+  const pct = getAffiliateCommissionPercent(settings);
+  return round2((perLink * pct) / 100);
 }
 
 export function getLinkApprovalBadge(status?: string): {
@@ -94,8 +243,54 @@ export function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-export function formatINR(amount: number | undefined | null): string {
+export type DisplayCurrency = 'INR' | 'USD';
+
+export const USD_TO_INR_RATE = 85;
+const CURRENCY_STORAGE_KEY = 'fb_earner_display_currency';
+
+function loadInitialCurrency(): DisplayCurrency {
+  if (typeof window === 'undefined') return 'INR';
+  try {
+    const saved = window.localStorage.getItem(CURRENCY_STORAGE_KEY);
+    return saved === 'USD' ? 'USD' : 'INR';
+  } catch {
+    return 'INR';
+  }
+}
+
+let activeDisplayCurrency: DisplayCurrency = loadInitialCurrency();
+
+export function getDisplayCurrency(): DisplayCurrency {
+  return activeDisplayCurrency;
+}
+
+export function setDisplayCurrency(currency: DisplayCurrency): void {
+  activeDisplayCurrency = currency === 'USD' ? 'USD' : 'INR';
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CURRENCY_STORAGE_KEY, activeDisplayCurrency);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+export function formatINR(
+  amount: number | undefined | null,
+  forceCurrency?: DisplayCurrency,
+): string {
   const num = Number.isFinite(amount) ? Number(amount) : 0;
+  const mode = forceCurrency ?? activeDisplayCurrency;
+  if (mode === 'USD') {
+    const usd = num / USD_TO_INR_RATE;
+    const isTiny = Math.abs(usd) > 0 && Math.abs(usd) < 0.01;
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: isTiny ? 4 : 2,
+    }).format(usd);
+  }
   const hasDecimals = Math.abs(num % 1) > 0.001;
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -106,8 +301,9 @@ export function formatINR(amount: number | undefined | null): string {
 }
 
 /**
- * Exact prompt formula:
- * Monthly Salary ÷ Total Plan Pages × Verified Active Pages × 12 ÷ 52
+ * Weekly salary formula:
+ * Monthly Salary ÷ Base Plan Pages × Verified Active Pages × 12 ÷ 52
+ * Supports unlimited verified active pages without clamping.
  */
 export function calculateWeeklySalary(
   monthlySalary: number,
@@ -115,13 +311,13 @@ export function calculateWeeklySalary(
   verifiedActivePages: number,
 ): number {
   if (totalPlanPages <= 0 || verifiedActivePages <= 0 || monthlySalary <= 0) return 0;
-  const clampedActive = Math.min(verifiedActivePages, totalPlanPages);
-  return round2((monthlySalary / totalPlanPages) * clampedActive * (12 / 52));
+  return round2((monthlySalary / totalPlanPages) * verifiedActivePages * (12 / 52));
 }
 
 /**
- * Exact prompt formula:
- * Plan Weekly Commission Rate ÷ Total Plan Pages × Verified Active Pages
+ * Weekly commission formula:
+ * Plan Weekly Commission Rate ÷ Base Plan Pages × Verified Active Pages
+ * Supports unlimited verified active pages without clamping.
  */
 export function calculateWeeklyCommission(
   weeklyCommissionRate: number,
@@ -129,42 +325,32 @@ export function calculateWeeklyCommission(
   verifiedActivePages: number,
 ): number {
   if (totalPlanPages <= 0 || verifiedActivePages <= 0 || weeklyCommissionRate <= 0) return 0;
-  const clampedActive = Math.min(verifiedActivePages, totalPlanPages);
-  return round2((weeklyCommissionRate / totalPlanPages) * clampedActive);
+  return round2((weeklyCommissionRate / totalPlanPages) * verifiedActivePages);
 }
 
-export function getPlanConfig(settings: AdminSettings, pages: PlanPagesCount) {
-  if (pages === 50) {
-    return {
-      pages: 50 as PlanPagesCount,
-      title: '50 Pages Work Plan',
-      subtitle: 'Starter Operations',
-      price: settings.plan50Price,
-      monthlySalary: settings.plan50MonthlySalary,
-      weeklyCommission: settings.plan50WeeklyCommission,
-      maxWeeklySalary: calculateWeeklySalary(settings.plan50MonthlySalary, 50, 50),
-    };
-  }
-  if (pages === 100) {
-    return {
-      pages: 100 as PlanPagesCount,
-      title: '100 Pages Work Plan',
-      subtitle: 'Growth Operations',
-      price: settings.plan100Price,
-      monthlySalary: settings.plan100MonthlySalary,
-      weeklyCommission: settings.plan100WeeklyCommission,
-      maxWeeklySalary: calculateWeeklySalary(settings.plan100MonthlySalary, 100, 100),
-    };
-  }
+export function getSinglePlanConfig(settings: AdminSettings) {
+  const price = Math.max(0, Number(settings.plan50Price) || 0);
+  const monthlySalary = Math.max(0, Number(settings.plan50MonthlySalary) || 0);
+  const weeklyCommission = Math.max(0, Number(settings.plan50WeeklyCommission) || 0);
+  const affiliateCommissionPercent = getAffiliateCommissionPercent(settings);
+  const perApprovedPageCommission = getPerApprovedPageCommission(settings);
+  const card = sanitizePlanCardConfig(settings.planCardConfig);
   return {
-    pages: 150 as PlanPagesCount,
-    title: '150 Pages Work Plan',
-    subtitle: 'Scale Operations',
-    price: settings.plan150Price,
-    monthlySalary: settings.plan150MonthlySalary,
-    weeklyCommission: settings.plan150WeeklyCommission,
-    maxWeeklySalary: calculateWeeklySalary(settings.plan150MonthlySalary, 150, 150),
+    pages: 50 as PlanPagesCount,
+    title: card.planTitle,
+    subtitle: card.badgeText,
+    card,
+    price,
+    monthlySalary,
+    weeklyCommission,
+    affiliateCommissionPercent,
+    perApprovedPageCommission,
+    maxWeeklySalary: calculateWeeklySalary(monthlySalary, 50, 50),
   };
+}
+
+export function getPlanConfig(settings: AdminSettings, _pages?: PlanPagesCount) {
+  return getSinglePlanConfig(settings);
 }
 
 /**
@@ -512,17 +698,170 @@ export async function compressImageToDataUrl(
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        if (dataUrl.length > 320000) {
-          resolve(canvas.toDataURL('image/jpeg', 0.55));
-        } else {
-          resolve(dataUrl);
+
+        const MAX_DATA_URL_LEN = 300000;
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        const qualities = [0.65, 0.5, 0.38, 0.28];
+        for (const q of qualities) {
+          if (dataUrl.length <= MAX_DATA_URL_LEN) break;
+          dataUrl = canvas.toDataURL('image/jpeg', q);
         }
+        if (dataUrl.length > MAX_DATA_URL_LEN) {
+          const smallCanvas = document.createElement('canvas');
+          smallCanvas.width = Math.max(1, Math.round(width * 0.6));
+          smallCanvas.height = Math.max(1, Math.round(height * 0.6));
+          const smallCtx = smallCanvas.getContext('2d');
+          if (smallCtx) {
+            smallCtx.fillStyle = '#FFFFFF';
+            smallCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
+            smallCtx.drawImage(img, 0, 0, smallCanvas.width, smallCanvas.height);
+            dataUrl = smallCanvas.toDataURL('image/jpeg', 0.45);
+          }
+        }
+        resolve(dataUrl);
       };
       img.src = String(reader.result);
     };
     reader.readAsDataURL(file);
   });
+}
+
+function clampRuleNum(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, round2(n)));
+}
+
+/**
+ * Strictly whitelists and sanitizes AdminSettings to match firestore.rules isValidAdminSettings()
+ * and firebase-blueprint.json verbatim — stripping unknown/legacy keys and clamping bounds.
+ */
+export function sanitizeAdminSettings(
+  input: Partial<AdminSettings> | null | undefined,
+): Omit<AdminSettings, 'updatedAt'> {
+  const src = input || {};
+  const def = DEFAULT_ADMIN_SETTINGS;
+
+  const trainingTitle =
+    String(src.trainingTitle ?? def.trainingTitle)
+      .trim()
+      .slice(0, 200) || def.trainingTitle.slice(0, 200);
+  const trainingDescription =
+    String(src.trainingDescription ?? def.trainingDescription)
+      .trim()
+      .slice(0, 4000) || def.trainingDescription.slice(0, 4000);
+
+  const rawBenefits = Array.isArray(src.trainingBenefits)
+    ? src.trainingBenefits
+    : def.trainingBenefits;
+  const trainingBenefits = rawBenefits
+    .slice(0, 20)
+    .map((b) => String(b ?? '').trim().slice(0, 400))
+    .filter((b) => b.length > 0);
+
+  const trainingAccessDetails = String(
+    src.trainingAccessDetails ?? def.trainingAccessDetails,
+  ).slice(0, 2000);
+
+  const rawModules = Array.isArray(src.trainingContentModules)
+    ? src.trainingContentModules
+    : def.trainingContentModules;
+  const trainingContentModules = rawModules
+    .slice(0, 30)
+    .filter((m): m is NonNullable<typeof m> => Boolean(m && typeof m === 'object'))
+    .map((m, idx) => ({
+      id: String(m.id || `mod-${idx + 1}`).slice(0, 80),
+      title: String(m.title || `Module ${idx + 1}`).slice(0, 200),
+      duration: String(m.duration || '10 min').slice(0, 40),
+      summary: String(m.summary || '').slice(0, 1000),
+      videoUrl: String(m.videoUrl || '').slice(0, 1000),
+    }));
+
+  const rawThumb = String(src.trainingThumbnailUrl ?? def.trainingThumbnailUrl);
+  const trainingThumbnailUrl =
+    rawThumb.length <= 350000 ? rawThumb : DEFAULT_TRAINING_BANNER;
+
+  const rawQr = String(src.paymentQrImageUrl ?? def.paymentQrImageUrl);
+  const paymentQrImageUrl = rawQr.length <= 350000 ? rawQr : '';
+
+  const weeklyPayoutDay =
+    String(src.weeklyPayoutDay ?? def.weeklyPayoutDay)
+      .trim()
+      .slice(0, 30) || 'Sunday';
+  const weeklyPayoutTime =
+    String(src.weeklyPayoutTime ?? def.weeklyPayoutTime)
+      .trim()
+      .slice(0, 40) || '10:00 AM - 08:00 PM IST';
+
+  const workDurationDays = Math.round(
+    clampRuleNum(src.workDurationDays, def.workDurationDays, 1, 31),
+  );
+
+  return {
+    trainingTitle,
+    trainingDescription,
+    trainingBenefits,
+    trainingAccessDetails,
+    trainingContentModules,
+    trainingPrice: clampRuleNum(src.trainingPrice, def.trainingPrice, 0, 1000000),
+    trainingThumbnailUrl,
+    paymentQrImageUrl,
+    paymentUpiId: String(src.paymentUpiId ?? def.paymentUpiId).slice(0, 120),
+    paymentMerchantName: String(src.paymentMerchantName ?? def.paymentMerchantName).slice(0, 120),
+    paymentInstructions: String(src.paymentInstructions ?? def.paymentInstructions).slice(0, 1000),
+    plan50Price: clampRuleNum(src.plan50Price, def.plan50Price, 0, 1000000),
+    plan100Price: clampRuleNum(src.plan100Price, def.plan100Price, 0, 1000000),
+    plan150Price: clampRuleNum(src.plan150Price, def.plan150Price, 0, 1000000),
+    plan50MonthlySalary: clampRuleNum(src.plan50MonthlySalary, def.plan50MonthlySalary, 0, 1000000),
+    plan100MonthlySalary: clampRuleNum(
+      src.plan100MonthlySalary,
+      def.plan100MonthlySalary,
+      0,
+      1000000,
+    ),
+    plan150MonthlySalary: clampRuleNum(
+      src.plan150MonthlySalary,
+      def.plan150MonthlySalary,
+      0,
+      1000000,
+    ),
+    plan50WeeklyCommission: clampRuleNum(
+      src.plan50WeeklyCommission,
+      def.plan50WeeklyCommission,
+      0,
+      1000000,
+    ),
+    plan100WeeklyCommission: clampRuleNum(
+      src.plan100WeeklyCommission,
+      def.plan100WeeklyCommission,
+      0,
+      1000000,
+    ),
+    plan150WeeklyCommission: clampRuleNum(
+      src.plan150WeeklyCommission,
+      def.plan150WeeklyCommission,
+      0,
+      1000000,
+    ),
+    perLinkAmount: clampRuleNum(src.perLinkAmount, def.perLinkAmount, 0, 10000),
+    affiliateCommissionPercent: clampRuleNum(
+      src.affiliateCommissionPercent,
+      def.affiliateCommissionPercent ?? 10,
+      0,
+      100,
+    ),
+    minWithdrawalLimit: clampRuleNum(src.minWithdrawalLimit, def.minWithdrawalLimit, 0, 1000000),
+    weeklyPayoutDay,
+    weeklyPayoutTime,
+    workDurationDays,
+    workInstructionsGlobal: String(
+      src.workInstructionsGlobal ?? def.workInstructionsGlobal,
+    ).slice(0, 5000),
+    workMaterialTelegram: normalizeTelegramUsername(src.workMaterialTelegram).slice(0, 100),
+    customerSupportTelegram: normalizeTelegramUsername(src.customerSupportTelegram).slice(0, 100),
+    telegramCardsConfig: sanitizeTelegramCardsConfig(src.telegramCardsConfig),
+    planCardConfig: sanitizePlanCardConfig(src.planCardConfig),
+  };
 }
 
 export function getReferralShareUrl(referralCode: string): string {
