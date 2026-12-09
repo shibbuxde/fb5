@@ -4,7 +4,7 @@ import type { AdminSettings, PlanCardConfig, PlanPagesCount, TelegramCardsConfig
 export const DEFAULT_TRAINING_BANNER = '/src/assets/images/training_banner_hero_1795276292526.jpg';
 export const AUTH_SHOWCASE_IMAGE = '/src/assets/images/auth_editorial_workspace_1795276290450.jpg';
 
-export const MAX_LINKS_PER_SECTION = 300;
+export const MAX_LINKS_PER_SECTION = 500;
 
 export const DUPLICATE_FB_ERROR_MESSAGE =
   'Ye link pehle hi submit ho chuki hai, kripya koi aur link daalein. (Duplicate links are not allowed.)';
@@ -897,28 +897,73 @@ export function getReferralShareUrl(referralCode: string): string {
   return `${origin}/?ref=${encodeURIComponent(referralCode)}`;
 }
 
+export function normalizePoolNameKey(name: string): string {
+  return name.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+export function cleanRawPoolLine(raw: string): string {
+  return raw
+    .replace(/^\s*(?:\d+[\.\)\:\-\s]+|[\-\*\•\–\—\>]+\s*)/, '')
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+}
+
+/**
+ * Deduplicates an array of name strings case-insensitively and whitespace-insensitively,
+ * preserving the first occurrence of every unique name.
+ */
+export function deduplicateNameStrings(names: string[]): {
+  uniqueNames: string[];
+  duplicateCount: number;
+} {
+  const seen = new Set<string>();
+  const uniqueNames: string[] = [];
+  let duplicateCount = 0;
+
+  for (const raw of names) {
+    const cleaned = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (cleaned.length < 2) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) {
+      duplicateCount++;
+      continue;
+    }
+    seen.add(key);
+    uniqueNames.push(cleaned);
+  }
+
+  return { uniqueNames, duplicateCount };
+}
+
 /**
  * Parses bulk name lists pasted from ChatGPT / Excel / Notepad (supports 1000+ names).
  * Strips leading numbering ("1.", "1)", "001 -"), bullets ("-", "*", "•"), quotes, and deduplicates cleanly.
+ * Also reports how many duplicate lines were auto-removed from the pasted input.
  */
-export function parseBulkNameList(rawText: string): { id: string; name: string; normalizedKey: string }[] {
+export function parseBulkNameListWithStats(rawText: string): {
+  items: { id: string; name: string; normalizedKey: string }[];
+  rawValidCount: number;
+  inputDuplicatesRemoved: number;
+} {
   const hasNewlines = /\r?\n/.test(rawText.trim());
   const rawItems = hasNewlines ? rawText.split(/\r?\n/) : rawText.split(/,|;/);
   const seen = new Set<string>();
-  const results: { id: string; name: string; normalizedKey: string }[] = [];
+  const items: { id: string; name: string; normalizedKey: string }[] = [];
+  let rawValidCount = 0;
+  let inputDuplicatesRemoved = 0;
 
   for (const raw of rawItems) {
-    const cleaned = raw
-      .replace(/^\s*(?:\d+[\.\)\:\-\s]+|[\-\*\•\–\—\>]+\s*)/, '')
-      .replace(/^["'`]+|["'`]+$/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 120);
-
+    const cleaned = cleanRawPoolLine(raw);
     if (cleaned.length < 2) continue;
+    rawValidCount++;
 
     const normalizedKey = cleaned.toLowerCase();
-    if (seen.has(normalizedKey)) continue;
+    if (seen.has(normalizedKey)) {
+      inputDuplicatesRemoved++;
+      continue;
+    }
     seen.add(normalizedKey);
 
     const slug = normalizedKey
@@ -937,8 +982,59 @@ export function parseBulkNameList(rawText: string): { id: string; name: string; 
     const hashHex = `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
     const id = `nm_${slug || 'item'}_${hashHex}`;
 
-    results.push({ id, name: cleaned, normalizedKey });
+    items.push({ id, name: cleaned, normalizedKey });
   }
 
-  return results;
+  return { items, rawValidCount, inputDuplicatesRemoved };
+}
+
+export function parseBulkNameList(rawText: string): { id: string; name: string; normalizedKey: string }[] {
+  return parseBulkNameListWithStats(rawText).items;
+}
+
+/**
+ * Produces a deterministic, user-specific random permutation of unique Facebook ID names.
+ * - Different users (`uid`) receive completely different random box orders.
+ * - Zero duplicates can ever appear for a person (strictly deduplicated before permutation).
+ * - Stable across page refreshes / re-logins for the same user.
+ */
+export function getShuffledIdNamesForUser(uid: string, names: string[]): string[] {
+  const { uniqueNames } = deduplicateNameStrings(names);
+  if (uniqueNames.length <= 1) return uniqueNames;
+
+  const seed = String(uid || 'default_user').trim() || 'default_user';
+
+  const scored = uniqueNames.map((name) => {
+    const key = name.toLowerCase();
+    const token = `${seed}::id_pool::${key}`;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < token.length; i++) {
+      const c = token.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = Math.imul(h2 ^ (c + ((i + 1) * 31)), 0x85ebca6b);
+    }
+    // Avalanche mixing for uniform distribution across users
+    h1 ^= h1 >>> 16;
+    h1 = Math.imul(h1, 0x85ebca6b);
+    h1 ^= h1 >>> 13;
+    h2 ^= h2 >>> 16;
+    h2 = Math.imul(h2, 0xc2b2ae35);
+    h2 ^= h2 >>> 13;
+
+    return {
+      name,
+      key,
+      s1: h1 >>> 0,
+      s2: h2 >>> 0,
+    };
+  });
+
+  scored.sort((a, b) => {
+    if (a.s1 !== b.s1) return a.s1 - b.s1;
+    if (a.s2 !== b.s2) return a.s2 - b.s2;
+    return a.key.localeCompare(b.key);
+  });
+
+  return scored.map((item) => item.name);
 }

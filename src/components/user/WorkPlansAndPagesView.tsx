@@ -30,6 +30,7 @@ import {
   formatTimestamp,
   getLinkApprovalBadge,
   getPerLinkAmount,
+  getShuffledIdNamesForUser,
   getSinglePlanConfig,
   isPlanPaymentRequired,
   MAX_LINKS_PER_SECTION,
@@ -52,6 +53,7 @@ export function WorkPlansView() {
   const {
     userProfile,
     settings,
+    idNamePool,
     planPurchases,
     myPages,
     dailyInstructions,
@@ -73,6 +75,11 @@ export function WorkPlansView() {
     facebook_id: 10,
   });
   const [copiedSlotNameKey, setCopiedSlotNameKey] = useState<string | null>(null);
+
+  const myShuffledIdNames = useMemo(
+    () => (userProfile ? getShuffledIdNamesForUser(userProfile.uid, idNamePool) : []),
+    [userProfile, idNamePool],
+  );
 
   const handleCopySlotName = async (slotKey: string, label: string) => {
     try {
@@ -184,7 +191,7 @@ export function WorkPlansView() {
       pushToast(
         'success',
         'Work Plan Activated',
-        'Submit up to 300 Facebook Pages and 300 Facebook ID links below to start work.',
+        `Submit up to ${MAX_LINKS_PER_SECTION} Facebook Pages and ${MAX_LINKS_PER_SECTION} Facebook ID links below to start work.`,
       );
     } catch (err) {
       pushToast(
@@ -416,7 +423,7 @@ export function WorkPlansView() {
                 Submit Links — Facebook Pages &amp; Facebook ID
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Dono sections me 300-300 links tak boxes add karke submit karein. Assigned keyword
+                Dono sections me {MAX_LINKS_PER_SECTION}-{MAX_LINKS_PER_SECTION} links tak boxes add karke submit karein. Assigned keyword
                 sirf Facebook Pages section me lagu hota hai.
               </p>
             </div>
@@ -540,9 +547,12 @@ export function WorkPlansView() {
                 </div>
               ) : (
                 <div className="rounded-xl bg-cyan-50 border border-cyan-200 px-4 py-3 text-xs text-cyan-950">
-                  <span className="font-bold">Facebook ID Section (Max {MAX_LINKS_PER_SECTION}):</span>{' '}
-                  Yahan sirf Facebook ID / Profile links submit karein — koi keyword assign nahi
-                  hota.
+                  <span className="font-bold">
+                    Facebook ID Section (Max {MAX_LINKS_PER_SECTION}):
+                  </span>{' '}
+                  {myShuffledIdNames.length > 0
+                    ? `Aapke ${Math.min(myShuffledIdNames.length, MAX_LINKS_PER_SECTION)} ID boxes ke liye unique names assign ho chuke hain (random order, zero duplicate). Kisi bhi name par tap karke copy karein.`
+                    : 'Yahan apne Facebook ID / Profile links submit karein. Admin jab ID Name Pool me names upload karenge to har box ke saath unique name dikhega.'}
                 </div>
               )}
 
@@ -612,11 +622,39 @@ export function WorkPlansView() {
                                 )}
                               </button>
                             );
-                          })() : (
-                            <div className="text-xs font-mono font-bold text-cyan-800 bg-cyan-50 border border-cyan-200 px-2.5 py-1 rounded-md min-w-14 text-center shrink-0 tabular-nums">
-                              ID {slotNum}
-                            </div>
-                          )}
+                          })() : (() => {
+                            const assignedIdName = myShuffledIdNames[slotNum - 1] || '';
+                            const isCopied = copiedSlotNameKey === key;
+                            if (!assignedIdName) {
+                              return (
+                                <div className="text-xs font-mono font-bold text-cyan-800 bg-cyan-50 border border-cyan-200 px-2.5 py-1 rounded-md min-w-14 text-center shrink-0 tabular-nums">
+                                  ID {slotNum}
+                                </div>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleCopySlotName(key, assignedIdName)}
+                                title={`ID #${slotNum} — Click to copy "${assignedIdName}"`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold rounded-md max-w-[230px] tabular-nums border transition-all cursor-pointer active:scale-95 ${
+                                  isCopied
+                                    ? 'text-emerald-800 bg-emerald-50 border-emerald-300'
+                                    : 'text-cyan-800 bg-cyan-50 border-cyan-200 hover:border-blue-400 hover:bg-cyan-100'
+                                }`}
+                              >
+                                <span className="font-mono text-[10px] font-extrabold text-cyan-600 shrink-0">
+                                  #{slotNum}
+                                </span>
+                                <span className="truncate">{assignedIdName}</span>
+                                {isCopied ? (
+                                  <Check className="w-3 h-3 shrink-0 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3 shrink-0 text-cyan-600" />
+                                )}
+                              </button>
+                            );
+                          })()}
                         </div>
                         {existing ? (() => {
                           const badge = getLinkApprovalBadge(existing.status);

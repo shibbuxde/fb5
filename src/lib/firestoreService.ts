@@ -27,6 +27,7 @@ import {
   calculateWeeklySalary,
   canonicalizeFacebookUrl,
   DEFAULT_ADMIN_SETTINGS,
+  deduplicateNameStrings,
   DUPLICATE_FB_ERROR_MESSAGE,
   generateDocId,
   generateShortCode,
@@ -36,8 +37,9 @@ import {
   getPerLinkAmount,
   getTodayDateKey,
   MAX_LINKS_PER_SECTION,
+  normalizePoolNameKey,
   normalizeTelegramUsername,
-  parseBulkNameList,
+  parseBulkNameListWithStats,
   round2,
   sanitizeAdminSettings,
   sanitizePlanCardConfig,
@@ -3110,26 +3112,142 @@ export async function fetchAssignedNamePool(): Promise<AssignedNamePoolItem[]> {
   }
 }
 
+export async function adminDeduplicatePageNamePool(
+  admin: UserProfile,
+): Promise<{ removedCount: number; remainingCount: number }> {
+  try {
+    const existingSnap = await getDocs(collection(db, 'assigned_name_pool'));
+    const byKey = new Map<string, { id: string; status: string; name: string }[]>();
+
+    for (const d of existingSnap.docs) {
+      const data = d.data();
+      const rawName = String(data?.name || '');
+      const key = normalizePoolNameKey(String(data?.normalizedKey || rawName));
+      if (!key) continue;
+      const list = byKey.get(key) || [];
+      list.push({ id: d.id, status: String(data?.status || 'available'), name: rawName });
+      byKey.set(key, list);
+    }
+
+    const toDeleteIds: string[] = [];
+    for (const group of byKey.values()) {
+      if (group.length <= 1) continue;
+      // Keep assigned entries first, otherwise keep the first entry; remove all redundant available duplicates
+      group.sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'assigned' ? -1 : 1;
+        return a.id.localeCompare(b.id);
+      });
+      for (let i = 1; i < group.length; i++) {
+        // Never silently delete an assigned record in active use; remove duplicate available records
+        if (group[i].status !== 'assigned') {
+          toDeleteIds.push(group[i].id);
+        }
+      }
+    }
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < toDeleteIds.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const id of toDeleteIds.slice(i, i + CHUNK_SIZE)) {
+        batch.delete(doc(db, 'assigned_name_pool', id));
+      }
+      await batch.commit();
+    }
+
+    if (toDeleteIds.length > 0) {
+      await logAdminAction(
+        admin.uid,
+        admin.email,
+        'Removed Duplicate Page Pool Names',
+        'assigned_name_pool',
+        'deduplicate',
+        `Removed ${toDeleteIds.length} duplicate entries from Page Name Pool.`,
+      );
+    }
+
+    return {
+      removedCount: toDeleteIds.length,
+      remainingCount: Math.max(0, existingSnap.docs.length - toDeleteIds.length),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'assigned_name_pool');
+    throw error;
+  }
+}
+
 export async function adminBulkUploadNamePool(
   admin: UserProfile,
   rawText: string,
   onProgress?: (uploaded: number, total: number) => void,
-): Promise<{ totalParsed: number; addedCount: number; skippedDuplicates: number }> {
-  const parsed = parseBulkNameList(rawText);
+): Promise<{
+  totalParsed: number;
+  rawValidCount: number;
+  inputDuplicatesRemoved: number;
+  addedCount: number;
+  skippedDuplicates: number;
+  cleanedExistingDuplicates: number;
+}> {
+  const { items: parsed, rawValidCount, inputDuplicatesRemoved } = parseBulkNameListWithStats(rawText);
   if (parsed.length === 0) {
-    return { totalParsed: 0, addedCount: 0, skippedDuplicates: 0 };
+    return {
+      totalParsed: 0,
+      rawValidCount: 0,
+      inputDuplicatesRemoved: 0,
+      addedCount: 0,
+      skippedDuplicates: 0,
+      cleanedExistingDuplicates: 0,
+    };
   }
 
   try {
-    // Check existing pool IDs so already-uploaded / already-assigned names are preserved untouched
+    // Check existing pool by BOTH doc ID and normalizedKey, and auto-remove any pre-existing duplicates in the pool
     const existingSnap = await getDocs(collection(db, 'assigned_name_pool'));
-    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
-    const toInsert = parsed.filter((item) => !existingIds.has(item.id));
-    const skippedDuplicates = parsed.length - toInsert.length;
+    const existingIds = new Set<string>();
+    const existingNormalizedKeys = new Set<string>();
+    const groupedByKey = new Map<string, { id: string; status: string }[]>();
+
+    for (const d of existingSnap.docs) {
+      existingIds.add(d.id);
+      const data = d.data();
+      const key = normalizePoolNameKey(String(data?.normalizedKey || data?.name || ''));
+      if (key) {
+        existingNormalizedKeys.add(key);
+        const list = groupedByKey.get(key) || [];
+        list.push({ id: d.id, status: String(data?.status || 'available') });
+        groupedByKey.set(key, list);
+      }
+    }
+
+    // Auto-clean any duplicate available entries that somehow exist in assigned_name_pool
+    const duplicateDocIdsToClean: string[] = [];
+    for (const group of groupedByKey.values()) {
+      if (group.length <= 1) continue;
+      group.sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'assigned' ? -1 : 1;
+        return a.id.localeCompare(b.id);
+      });
+      for (let i = 1; i < group.length; i++) {
+        if (group[i].status !== 'assigned') {
+          duplicateDocIdsToClean.push(group[i].id);
+        }
+      }
+    }
 
     const CHUNK_SIZE = 400;
-    let uploaded = 0;
+    for (let i = 0; i < duplicateDocIdsToClean.length; i += CHUNK_SIZE) {
+      const cleanBatch = writeBatch(db);
+      for (const dupId of duplicateDocIdsToClean.slice(i, i + CHUNK_SIZE)) {
+        cleanBatch.delete(doc(db, 'assigned_name_pool', dupId));
+      }
+      await cleanBatch.commit();
+    }
 
+    const toInsert = parsed.filter(
+      (item) => !existingIds.has(item.id) && !existingNormalizedKeys.has(item.normalizedKey),
+    );
+    const skippedDuplicates = parsed.length - toInsert.length;
+
+    let uploaded = 0;
     for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
       const chunk = toInsert.slice(i, i + CHUNK_SIZE);
       const batch = writeBatch(db);
@@ -3151,21 +3269,24 @@ export async function adminBulkUploadNamePool(
       if (onProgress) onProgress(uploaded, toInsert.length);
     }
 
-    if (toInsert.length > 0) {
+    if (toInsert.length > 0 || duplicateDocIdsToClean.length > 0) {
       await logAdminAction(
         admin.uid,
         admin.email,
-        'Bulk Uploaded Name Pool',
+        'Bulk Uploaded Page Name Pool',
         'assigned_name_pool',
         'bulk',
-        `Added ${toInsert.length} unique names (${skippedDuplicates} duplicates skipped).`,
+        `Added ${toInsert.length} unique page names (${skippedDuplicates + inputDuplicatesRemoved} duplicates blocked, ${duplicateDocIdsToClean.length} existing pool duplicates auto-removed).`,
       );
     }
 
     return {
       totalParsed: parsed.length,
+      rawValidCount,
+      inputDuplicatesRemoved,
       addedCount: toInsert.length,
       skippedDuplicates,
+      cleanedExistingDuplicates: duplicateDocIdsToClean.length,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'assigned_name_pool');
@@ -3318,6 +3439,150 @@ export async function adminAssignRandomNamesToAllUnassigned(
     assignedCount,
     remainingUnassigned: Math.max(0, unassigned.length - assignedCount),
   };
+}
+
+// ==================== FACEBOOK ID NAMES POOL (500+ UNIQUE, PER-USER RANDOM ORDER) ====================
+
+const MAX_ID_NAME_POOL_SIZE = 2000;
+
+export async function fetchIdNamePool(): Promise<string[]> {
+  try {
+    const snap = await getDoc(doc(db, 'id_name_pools', 'global'));
+    if (!snap.exists()) return [];
+    const raw = snap.data()?.names;
+    if (!Array.isArray(raw)) return [];
+    return deduplicateNameStrings(raw.map((item) => String(item || ''))).uniqueNames;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'id_name_pools/global');
+    return [];
+  }
+}
+
+export async function adminBulkUploadIdNamePool(
+  admin: UserProfile,
+  rawText: string,
+  mode: 'append' | 'replace' = 'append',
+): Promise<{
+  rawValidCount: number;
+  inputDuplicatesRemoved: number;
+  addedCount: number;
+  skippedExistingDuplicates: number;
+  totalPoolCount: number;
+  names: string[];
+}> {
+  const { items: parsed, rawValidCount, inputDuplicatesRemoved } = parseBulkNameListWithStats(rawText);
+  if (parsed.length === 0) {
+    const existing = await fetchIdNamePool();
+    return {
+      rawValidCount: 0,
+      inputDuplicatesRemoved: 0,
+      addedCount: 0,
+      skippedExistingDuplicates: 0,
+      totalPoolCount: existing.length,
+      names: existing,
+    };
+  }
+
+  try {
+    const existingNames = mode === 'append' ? await fetchIdNamePool() : [];
+    const existingKeys = new Set(existingNames.map((n) => normalizePoolNameKey(n)));
+
+    const newUniqueNames: string[] = [];
+    let skippedExistingDuplicates = 0;
+
+    for (const item of parsed) {
+      if (existingKeys.has(item.normalizedKey)) {
+        skippedExistingDuplicates++;
+        continue;
+      }
+      existingKeys.add(item.normalizedKey);
+      newUniqueNames.push(item.name);
+    }
+
+    const mergedRaw = mode === 'replace' ? newUniqueNames : [...existingNames, ...newUniqueNames];
+    const { uniqueNames } = deduplicateNameStrings(mergedRaw);
+    const finalNames = uniqueNames.slice(0, MAX_ID_NAME_POOL_SIZE);
+
+    await setDoc(doc(db, 'id_name_pools', 'global'), {
+      names: finalNames,
+      totalCount: finalNames.length,
+      updatedAt: serverTimestamp(),
+    });
+
+    await logAdminAction(
+      admin.uid,
+      admin.email,
+      mode === 'replace' ? 'Replaced Facebook ID Name Pool' : 'Bulk Uploaded Facebook ID Name Pool',
+      'id_name_pools',
+      'global',
+      `${mode === 'replace' ? 'Replaced pool with' : 'Added'} ${newUniqueNames.length} unique ID names (${inputDuplicatesRemoved + skippedExistingDuplicates} duplicates blocked). Total pool: ${finalNames.length}.`,
+    );
+
+    return {
+      rawValidCount,
+      inputDuplicatesRemoved,
+      addedCount: newUniqueNames.length,
+      skippedExistingDuplicates,
+      totalPoolCount: finalNames.length,
+      names: finalNames,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'id_name_pools/global');
+    throw error;
+  }
+}
+
+export async function adminRemoveIdNameFromPool(
+  admin: UserProfile,
+  nameToRemove: string,
+): Promise<string[]> {
+  try {
+    const existingNames = await fetchIdNamePool();
+    const targetKey = normalizePoolNameKey(nameToRemove);
+    const nextNames = existingNames.filter((n) => normalizePoolNameKey(n) !== targetKey);
+
+    await setDoc(doc(db, 'id_name_pools', 'global'), {
+      names: nextNames,
+      totalCount: nextNames.length,
+      updatedAt: serverTimestamp(),
+    });
+
+    await logAdminAction(
+      admin.uid,
+      admin.email,
+      'Removed Name From Facebook ID Pool',
+      'id_name_pools',
+      'global',
+      `Removed "${nameToRemove}". Remaining: ${nextNames.length}.`,
+    );
+
+    return nextNames;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'id_name_pools/global');
+    throw error;
+  }
+}
+
+export async function adminClearIdNamePool(admin: UserProfile): Promise<void> {
+  try {
+    await setDoc(doc(db, 'id_name_pools', 'global'), {
+      names: [],
+      totalCount: 0,
+      updatedAt: serverTimestamp(),
+    });
+
+    await logAdminAction(
+      admin.uid,
+      admin.email,
+      'Cleared Facebook ID Name Pool',
+      'id_name_pools',
+      'global',
+      'Cleared all names from Facebook ID Name Pool.',
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'id_name_pools/global');
+    throw error;
+  }
 }
 
 export async function adminDeleteUserCompletely(

@@ -169,6 +169,16 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidIdNamePool(data) {
+      return data.keys().hasAll(['names', 'totalCount', 'updatedAt']) &&
+        data.keys().hasOnly(['names', 'totalCount', 'updatedAt']) &&
+        data.names is list &&
+        data.names.size() <= 2000 &&
+        data.totalCount is number &&
+        data.totalCount == data.names.size() &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidReferralCode(data) {
       return data.keys().hasAll(['code', 'ownerUid', 'ownerCode', 'createdAt']) &&
         data.keys().hasOnly(['code', 'ownerUid', 'ownerCode', 'ownerName', 'createdAt']) &&
@@ -247,7 +257,7 @@ service cloud.firestore {
         optStr(data, 'userName', 120) &&
         reqStr(data, 'planPurchaseId', 1, 128) &&
         data.planPages in [50, 100, 150] &&
-        reqNum(data, 'slotIndex', 1, 300) &&
+        reqNum(data, 'slotIndex', 1, 500) &&
         (!('linkCategory' in data) || data.linkCategory in ['facebook_page', 'facebook_id']) &&
         isFacebookPageUrl(data.rawUrl) &&
         isNormalizedFacebookUrl(data.normalizedUrl) &&
@@ -725,11 +735,11 @@ service cloud.firestore {
           (
             existing().userId == request.auth.uid &&
             (
-              // Action 1: Increment submitted links count (up to 300 Facebook Pages + 300 Facebook IDs = 600)
+              // Action 1: Increment submitted links count (up to 500 Facebook Pages + 500 Facebook IDs = 1000)
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['submittedPagesCount', 'updatedAt']) &&
                 incoming().submittedPagesCount >= existing().submittedPagesCount &&
-                incoming().submittedPagesCount <= 600
+                incoming().submittedPagesCount <= 1000
               ) ||
               // Action 2: Start Work after payment is approved and at least 1 page link is uploaded
               (
@@ -1111,6 +1121,12 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(nameId) && isVerified() && isAdmin();
+    }
+
+    match /id_name_pools/{poolId} {
+      allow get: if isValidId(poolId) && isSignedIn() && poolId == 'global';
+      allow create, update: if isValidId(poolId) && poolId == 'global' && isAdmin() && incoming().updatedAt == request.time && isValidIdNamePool(incoming());
+      allow delete: if false;
     }
   }
 }

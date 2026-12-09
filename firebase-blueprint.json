@@ -98,6 +98,17 @@
       },
       "required": ["name", "normalizedKey", "status", "createdAt", "updatedAt"]
     },
+    "IdNamePool": {
+      "title": "IdNamePool",
+      "description": "Global deduplicated pool of Facebook ID names (up to 500+ unique names) assigned to each user's 500 ID boxes in a deterministic per-user random order.",
+      "type": "object",
+      "properties": {
+        "names": { "type": "array", "description": "Deduplicated list of Facebook ID names (up to 2000 entries)." },
+        "totalCount": { "type": "number", "description": "Exact count of unique names in the names array." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["names", "totalCount", "updatedAt"]
+    },
     "ReferralCodeIndex": {
       "title": "ReferralCodeIndex",
       "description": "Non-PII referral code mapping to referrer UID.",
@@ -158,7 +169,7 @@
     },
     "FacebookPageLink": {
       "title": "FacebookPageLink",
-      "description": "Individual Facebook Page or Facebook ID link submitted under a user's work plan (up to 300 per section).",
+      "description": "Individual Facebook Page or Facebook ID link submitted under a user's work plan (up to 500 per section).",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128 },
@@ -501,6 +512,7 @@
     "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User event notifications" },
     "/support_tickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "User support tickets" },
     "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit trail logs" },
-    "/assigned_name_pool/{nameId}": { "schema": { "$ref": "#/entities/AssignedNamePoolItem" }, "description": "Admin bulk-uploaded page name pool randomly assigned to users on purchase" }
+    "/assigned_name_pool/{nameId}": { "schema": { "$ref": "#/entities/AssignedNamePoolItem" }, "description": "Admin bulk-uploaded page name pool randomly assigned to users on purchase" },
+    "/id_name_pools/{poolId}": { "schema": { "$ref": "#/entities/IdNamePool" }, "description": "Global deduplicated Facebook ID names pool (doc id: global) randomly ordered per user across ID boxes" }
   }
 }

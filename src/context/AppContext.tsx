@@ -20,6 +20,7 @@ import {
 import { ensureUserInitialized } from '../lib/firestoreService';
 import {
   DEFAULT_ADMIN_SETTINGS,
+  deduplicateNameStrings,
   generateDocId,
   getDisplayCurrency,
   sanitizeAdminSettings,
@@ -68,6 +69,7 @@ interface AppContextValue {
   adminView: AdminNavView;
   setAdminView: (view: AdminNavView) => void;
   settings: AdminSettings;
+  idNamePool: string[];
   wallet: UserWallet;
   paymentMethod: PaymentMethod | null;
   trainingPurchases: TrainingPurchase[];
@@ -132,6 +134,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [adminView, setAdminView] = useState<AdminNavView>('overview');
 
   const [settings, setSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
+  const [idNamePool, setIdNamePool] = useState<string[]>([]);
   const [wallet, setWallet] = useState<UserWallet>(EMPTY_WALLET);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
   const [trainingPurchases, setTrainingPurchases] = useState<TrainingPurchase[]>([]);
@@ -358,6 +361,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setInitializedUid(null);
         setProfileSyncError(null);
         setUserProfile(null);
+        setIdNamePool([]);
         setWallet(EMPTY_WALLET);
         setPaymentMethod(null);
         setTrainingPurchases([]);
@@ -442,6 +446,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         },
         (error) => handleListenerError(error, OperationType.GET, 'admin_settings/global'),
+      ),
+    );
+
+    // 1b. Global Facebook ID Name Pool (single compact doc, 1 read)
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'id_name_pools', 'global'),
+        (snap) => {
+          if (snap.exists()) {
+            const raw = snap.data()?.names;
+            if (Array.isArray(raw)) {
+              setIdNamePool(
+                deduplicateNameStrings(raw.map((item) => String(item || ''))).uniqueNames,
+              );
+            } else {
+              setIdNamePool([]);
+            }
+          } else {
+            setIdNamePool([]);
+          }
+        },
+        (error) => handleListenerError(error, OperationType.GET, 'id_name_pools/global'),
       ),
     );
 
@@ -723,6 +749,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         adminView,
         setAdminView,
         settings,
+        idNamePool,
         wallet,
         paymentMethod,
         trainingPurchases,

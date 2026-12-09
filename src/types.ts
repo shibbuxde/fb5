@@ -150,6 +150,12 @@ export interface AssignedNamePoolItem {
   updatedAt?: Timestamp | null;
 }
 
+export interface IdNamePoolDoc {
+  names: string[];
+  totalCount: number;
+  updatedAt?: Timestamp | null;
+}
+
 export interface TrainingPurchase {
   id: string;
   userId: string;

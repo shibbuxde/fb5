@@ -40,6 +40,7 @@ import {
   getPerLinkAmount,
   getTodayDateKey,
   hasCustomPerLinkAmount,
+  MAX_LINKS_PER_SECTION,
   round2,
 } from '../../lib/utils';
 import type {
@@ -1417,7 +1418,7 @@ export function AdminWorkTab({
                               {isId ? 'Facebook ID' : 'Facebook Page'}
                             </span>
                             <span>
-                              {isId ? 'ID' : 'PG'} #{pg.slotIndex} / 300
+                              {isId ? 'ID' : 'PG'} #{pg.slotIndex} / {MAX_LINKS_PER_SECTION}
                             </span>
                           </div>
                         </td>

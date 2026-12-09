@@ -33,6 +33,7 @@ import {
   formatINR,
   getLinkApprovalBadge,
   getPerLinkAmount,
+  getShuffledIdNamesForUser,
   getSinglePlanConfig,
   hasCustomPerLinkAmount,
   isPlanPaymentRequired,
@@ -46,6 +47,7 @@ export function UserDashboardView() {
   const {
     userProfile,
     settings,
+    idNamePool,
     wallet,
     planPurchases,
     myPages,
@@ -95,6 +97,11 @@ export function UserDashboardView() {
   const singlePlan = getSinglePlanConfig(settings);
   const paymentRequired = isPlanPaymentRequired(settings);
   const autoAssignTriedRef = useRef<string | null>(null);
+
+  const myShuffledIdNames = useMemo(
+    () => (userProfile ? getShuffledIdNamesForUser(userProfile.uid, idNamePool) : []),
+    [userProfile, idNamePool],
+  );
 
   useEffect(() => {
     if (!paymentRequired && userProfile && !userProfile.assignedPageName) {
@@ -598,7 +605,7 @@ export function UserDashboardView() {
                   Submit Links — Facebook Pages &amp; Facebook ID
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Dono sections me 300-300 links tak boxes add karke submit kar sakte hain. Assigned
+                  Dono sections me {MAX_LINKS_PER_SECTION}-{MAX_LINKS_PER_SECTION} links tak boxes add karke submit kar sakte hain. Assigned
                   keyword sirf Facebook Pages section ke liye hai.
                 </p>
               </div>
@@ -763,8 +770,9 @@ export function UserDashboardView() {
                       Facebook ID Submission Section (Up to {MAX_LINKS_PER_SECTION} IDs)
                     </div>
                     <div className="text-[11px] text-slate-600">
-                      Yahan sirf apne Facebook ID / Profile links submit karein. Is section ke liye
-                      koi keyword assign nahi hota.
+                      {myShuffledIdNames.length > 0
+                        ? `Aapke ${Math.min(myShuffledIdNames.length, MAX_LINKS_PER_SECTION)} ID boxes ke liye unique names assign ho chuke hain (random order, zero duplicate). Kisi bhi name par tap karke 1-click copy karein.`
+                        : 'Yahan apne Facebook ID / Profile links submit karein. Admin jab ID Name Pool me names upload karenge to har box ke saath unique name dikhega.'}
                     </div>
                   </div>
                 </div>
@@ -882,11 +890,39 @@ export function UserDashboardView() {
                                 )}
                               </button>
                             );
-                          })() : (
-                            <span className="text-xs font-mono font-extrabold px-2.5 py-1 rounded-md text-cyan-700 bg-cyan-50 border border-cyan-200/80 min-w-14 text-center shrink-0 tabular-nums">
-                              ID {slotNum}
-                            </span>
-                          )}
+                          })() : (() => {
+                            const assignedIdName = myShuffledIdNames[slotNum - 1] || '';
+                            const isCopied = copiedSlotNameKey === key;
+                            if (!assignedIdName) {
+                              return (
+                                <span className="text-xs font-mono font-extrabold px-2.5 py-1 rounded-md text-cyan-700 bg-cyan-50 border border-cyan-200/80 min-w-14 text-center shrink-0 tabular-nums">
+                                  ID {slotNum}
+                                </span>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleCopySlotName(key, assignedIdName)}
+                                title={`ID #${slotNum} — Click to copy "${assignedIdName}"`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-md max-w-[230px] tabular-nums border transition-all cursor-pointer active:scale-95 ${
+                                  isCopied
+                                    ? 'text-emerald-800 bg-emerald-50 border-emerald-300'
+                                    : 'text-cyan-800 bg-gradient-to-r from-cyan-50 to-blue-50 border-cyan-200 hover:border-blue-400 hover:from-cyan-100 hover:to-blue-100'
+                                }`}
+                              >
+                                <span className="font-mono text-[10px] font-extrabold text-cyan-600 shrink-0">
+                                  #{slotNum}
+                                </span>
+                                <span className="truncate">{assignedIdName}</span>
+                                {isCopied ? (
+                                  <Check className="w-3 h-3 shrink-0 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3 shrink-0 text-cyan-600" />
+                                )}
+                              </button>
+                            );
+                          })()}
                         </div>
 
                         {existing ? (() => {
@@ -1020,8 +1056,18 @@ export function UserDashboardView() {
                         className="flex-1 sm:flex-initial min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-fuchsia-600 hover:brightness-110 rounded-xl shadow-sm transition-all"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        Add 10 More Boxes ({totalVisibleBoxes}/{MAX_LINKS_PER_SECTION})
+                        Add 10 Boxes ({totalVisibleBoxes}/{MAX_LINKS_PER_SECTION})
                       </button>
+                      {MAX_LINKS_PER_SECTION - totalVisibleBoxes > 10 ? (
+                        <button
+                          type="button"
+                          onClick={() => handleAddBoxes(50)}
+                          className="flex-1 sm:flex-initial min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-fuchsia-700 bg-fuchsia-50 hover:bg-fuchsia-100 border border-fuchsia-200 rounded-xl transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add 50 Boxes
+                        </button>
+                      ) : null}
                     </>
                   ) : (
                     <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3.5 py-2 rounded-xl">
