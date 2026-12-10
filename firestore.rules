@@ -128,7 +128,8 @@ service cloud.firestore {
           'uid', 'userCode', 'fullName', 'email', 'phone', 'photoUrl', 'role',
           'referralCode', 'referredByUid', 'referredByCode',
           'trainingVerified', 'trainingStatus', 'activePlanPages', 'activePlanPurchaseId',
-          'assignedPageName', 'assignedPageNameId', 'customPerLinkAmount',
+          'assignedPageName', 'assignedPageNameId',
+          'customPerLinkAmount', 'customPerLinkAmountId', 'customPerLinkAmountOldId',
           'accountStatus', 'createdAt', 'updatedAt'
         ]) &&
         reqStr(data, 'uid', 1, 128) &&
@@ -148,6 +149,8 @@ service cloud.firestore {
         optStr(data, 'assignedPageName', 120) &&
         optStr(data, 'assignedPageNameId', 128) &&
         (!('customPerLinkAmount' in data) || data.customPerLinkAmount == null || (data.customPerLinkAmount is number && data.customPerLinkAmount >= 0 && data.customPerLinkAmount <= 10000)) &&
+        (!('customPerLinkAmountId' in data) || data.customPerLinkAmountId == null || (data.customPerLinkAmountId is number && data.customPerLinkAmountId >= 0 && data.customPerLinkAmountId <= 10000)) &&
+        (!('customPerLinkAmountOldId' in data) || data.customPerLinkAmountOldId == null || (data.customPerLinkAmountOldId is number && data.customPerLinkAmountOldId >= 0 && data.customPerLinkAmountOldId <= 10000)) &&
         data.accountStatus in ['active', 'suspended'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -624,6 +627,8 @@ service cloud.firestore {
             incoming().trainingStatus == 'not_purchased' &&
             (!('activePlanPages' in incoming()) || incoming().activePlanPages == 0) &&
             !('customPerLinkAmount' in incoming()) &&
+            !('customPerLinkAmountId' in incoming()) &&
+            !('customPerLinkAmountOldId' in incoming()) &&
             incoming().accountStatus == 'active'
           ) ||
           isAdmin()

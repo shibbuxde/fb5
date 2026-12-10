@@ -22,7 +22,7 @@ import {
   adminDeleteDailyInstruction,
   adminSaveDailyInstruction,
   adminSaveSettings,
-  adminSetUserCustomPerLinkRate,
+  adminSetUserCustomPerLinkRates,
   adminToggleUserTrainingAccess,
   adminUpdateFacebookPageStatus,
   adminVerifyDailySubmission,
@@ -484,6 +484,8 @@ export function AdminWorkTab({
   const [bulkApprovingUid, setBulkApprovingUid] = useState<string | null>(null);
   const [editingRateUid, setEditingRateUid] = useState<string | null>(null);
   const [customRateDraft, setCustomRateDraft] = useState('');
+  const [customIdRateDraft, setCustomIdRateDraft] = useState('');
+  const [customOldIdRateDraft, setCustomOldIdRateDraft] = useState('');
   const [savingCustomRateUid, setSavingCustomRateUid] = useState<string | null>(null);
 
   // All links filters
@@ -1000,7 +1002,9 @@ export function AdminWorkTab({
             ) : (
               filteredGmails.map((row) => {
                 const isExpanded = expandedUid === row.user.uid;
-                const rowPerLinkRate = getPerLinkAmount(settings, row.user);
+                const rowPerLinkRate = getPerLinkAmount(settings, row.user, 'facebook_page');
+                const rowPerLinkIdRate = getPerLinkAmount(settings, row.user, 'facebook_id');
+                const rowPerLinkOldIdRate = getPerLinkAmount(settings, row.user, 'old_facebook_id');
                 const rowHasCustomRate = hasCustomPerLinkAmount(row.user);
                 const isEditingRate = editingRateUid === row.user.uid;
                 return (
@@ -1031,6 +1035,8 @@ export function AdminWorkTab({
                               } else {
                                 setEditingRateUid(row.user.uid);
                                 setCustomRateDraft(String(rowPerLinkRate));
+                                setCustomIdRateDraft(String(rowPerLinkIdRate));
+                                setCustomOldIdRateDraft(String(rowPerLinkOldIdRate));
                               }
                             }}
                             className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-extrabold rounded-md border transition-colors ${
@@ -1038,11 +1044,14 @@ export function AdminWorkTab({
                                 ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200'
                                 : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-violet-50 hover:text-violet-800 hover:border-violet-200'
                             }`}
-                            title="Set custom per-page payout rate for this Gmail"
+                            title="Set custom payout rates (Pages, ID, Old ID) for this Gmail"
                           >
-                            <span className="font-mono tabular-nums">{formatINR(rowPerLinkRate)}/pg</span>
+                            <span className="font-mono tabular-nums">
+                              PG {formatINR(rowPerLinkRate)} · ID {formatINR(rowPerLinkIdRate)} · Old{' '}
+                              {formatINR(rowPerLinkOldIdRate)}
+                            </span>
                             <span className="text-[10px] opacity-80">
-                              {rowHasCustomRate ? 'Custom · Edit' : 'Set Rate'}
+                              {rowHasCustomRate ? 'Custom · Edit' : 'Set Rates'}
                             </span>
                           </button>
                           {onInspectUser ? (
@@ -1142,102 +1151,96 @@ export function AdminWorkTab({
                       </div>
                     </div>
 
-                    {/* Inline Per-Gmail Custom Per-Page Rate Editor */}
+                    {/* Inline Per-Gmail Custom Payout Rates Editor (Pages, Facebook ID, Old Facebook ID) */}
                     {isEditingRate ? (
-                      <div className="mt-3 p-3.5 rounded-2xl bg-gradient-to-r from-amber-50/90 via-white to-fuchsia-50/80 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <div className="text-xs font-extrabold text-amber-950">
-                            Custom Per-Page Payout for{' '}
-                            <span className="font-mono break-all text-fuchsia-700">{row.email}</span>
-                          </div>
-                          <div className="text-[11px] text-slate-600">
-                            Global Default:{' '}
-                            <span className="font-mono font-bold">
-                              Pages {formatINR(perLinkRatePages)} · ID {formatINR(perLinkRateId)} ·
-                              Old ID {formatINR(perLinkRateOldId)}
-                            </span>
-                            {rowHasCustomRate ? (
-                              <>
-                                {' · '}Current Custom:{' '}
-                                <span className="font-mono font-bold text-amber-800">
-                                  {formatINR(rowPerLinkRate)}/page
-                                </span>
-                              </>
-                            ) : (
-                              ' · Abhi Global Default active hai'
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                            {[1, 1.5, 2, 3, 5, 10].map((preset) => (
-                              <button
-                                key={preset}
-                                type="button"
-                                onClick={() => setCustomRateDraft(String(preset))}
-                                className={`px-2 py-0.5 text-[11px] font-mono font-bold rounded-md border transition-colors ${
-                                  Number(customRateDraft) === preset
-                                    ? 'bg-amber-600 text-white border-amber-600'
-                                    : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-50'
-                                }`}
-                              >
-                                ₹{preset}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <div className="relative">
-                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
-                              ₹
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={10000}
-                              step="0.01"
-                              value={customRateDraft}
-                              onChange={(e) => setCustomRateDraft(e.target.value)}
-                              className="w-28 pl-6 pr-2.5 py-2 text-xs font-mono font-bold bg-white border border-amber-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-400"
-                              placeholder="e.g. 2.50"
-                            />
+                      <div className="mt-3 p-3.5 rounded-2xl bg-gradient-to-r from-amber-50/90 via-white to-fuchsia-50/80 border border-amber-200 space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="text-xs font-extrabold text-amber-950">
+                              Custom Payout Rates for{' '}
+                              <span className="font-mono break-all text-fuchsia-700">{row.email}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              Global Default:{' '}
+                              <span className="font-mono font-bold">
+                                Pages {formatINR(perLinkRatePages)} · ID {formatINR(perLinkRateId)} ·
+                                Old ID {formatINR(perLinkRateOldId)}
+                              </span>
+                            </div>
                           </div>
                           <button
                             type="button"
-                            disabled={savingCustomRateUid === row.user.uid}
-                            onClick={async () => {
-                              const parsed = Number(customRateDraft);
-                              if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
-                                pushToast('error', 'Invalid Rate', '₹0 se ₹10,000 ke beech rate enter karein.');
-                                return;
-                              }
-                              setSavingCustomRateUid(row.user.uid);
-                              try {
-                                const saved = await adminSetUserCustomPerLinkRate(
-                                  userProfile,
-                                  row.user,
-                                  parsed,
-                                );
-                                pushToast(
-                                  'success',
-                                  'Custom Rate Saved',
-                                  `${row.email} ka per-link payout ab ${formatINR(saved ?? perLinkRatePages)}/link hai.`,
-                                );
-                                setEditingRateUid(null);
-                              } catch (err) {
-                                pushToast(
-                                  'error',
-                                  'Update Failed',
-                                  err instanceof Error ? err.message : 'Unable to save custom rate.',
-                                );
-                              } finally {
-                                setSavingCustomRateUid(null);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-gradient-to-r from-amber-600 to-fuchsia-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-xs whitespace-nowrap"
+                            onClick={() => setEditingRateUid(null)}
+                            className="p-1.5 text-slate-500 hover:text-slate-800 bg-white border border-slate-200 rounded-lg"
+                            aria-label="Close rate editor"
                           >
-                            <Save className="w-3.5 h-3.5" />
-                            {savingCustomRateUid === row.user.uid ? 'Saving...' : 'Save Rate'}
+                            <X className="w-3.5 h-3.5" />
                           </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div className="rounded-xl bg-fuchsia-50/70 border border-fuchsia-200 p-2.5 space-y-1.5">
+                            <div className="text-[11px] font-extrabold text-fuchsia-900">
+                              Facebook Pages (₹)
+                            </div>
+                            <div className="relative">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
+                                ₹
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={10000}
+                                step="0.01"
+                                value={customRateDraft}
+                                onChange={(e) => setCustomRateDraft(e.target.value)}
+                                className="w-full pl-6 pr-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-fuchsia-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-fuchsia-400"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-cyan-50/70 border border-cyan-200 p-2.5 space-y-1.5">
+                            <div className="text-[11px] font-extrabold text-cyan-900">
+                              Facebook ID (₹)
+                            </div>
+                            <div className="relative">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
+                                ₹
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={10000}
+                                step="0.01"
+                                value={customIdRateDraft}
+                                onChange={(e) => setCustomIdRateDraft(e.target.value)}
+                                className="w-full pl-6 pr-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-cyan-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-2.5 space-y-1.5">
+                            <div className="text-[11px] font-extrabold text-amber-900">
+                              Old Facebook ID (₹)
+                            </div>
+                            <div className="relative">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
+                                ₹
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={10000}
+                                step="0.01"
+                                value={customOldIdRateDraft}
+                                onChange={(e) => setCustomOldIdRateDraft(e.target.value)}
+                                className="w-full pl-6 pr-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2">
                           {rowHasCustomRate ? (
                             <button
                               type="button"
@@ -1245,7 +1248,11 @@ export function AdminWorkTab({
                               onClick={async () => {
                                 setSavingCustomRateUid(row.user.uid);
                                 try {
-                                  await adminSetUserCustomPerLinkRate(userProfile, row.user, null);
+                                  await adminSetUserCustomPerLinkRates(userProfile, row.user, {
+                                    page: null,
+                                    id: null,
+                                    oldId: null,
+                                  });
                                   pushToast(
                                     'info',
                                     'Reset to Global Default',
@@ -1256,24 +1263,69 @@ export function AdminWorkTab({
                                   pushToast(
                                     'error',
                                     'Reset Failed',
-                                    err instanceof Error ? err.message : 'Unable to reset custom rate.',
+                                    err instanceof Error ? err.message : 'Unable to reset custom rates.',
                                   );
                                 } finally {
                                   setSavingCustomRateUid(null);
                                 }
                               }}
-                              className="px-2.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl whitespace-nowrap"
+                              className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl whitespace-nowrap"
                             >
-                              Reset Default
+                              Reset All to Default
                             </button>
                           ) : null}
                           <button
                             type="button"
-                            onClick={() => setEditingRateUid(null)}
-                            className="p-2 text-slate-500 hover:text-slate-800 bg-white border border-slate-200 rounded-xl"
-                            aria-label="Close rate editor"
+                            disabled={savingCustomRateUid === row.user.uid}
+                            onClick={async () => {
+                              const parsedPage = Number(customRateDraft);
+                              const parsedId = Number(customIdRateDraft);
+                              const parsedOldId = Number(customOldIdRateDraft);
+                              if (
+                                !Number.isFinite(parsedPage) ||
+                                parsedPage < 0 ||
+                                parsedPage > 10000 ||
+                                !Number.isFinite(parsedId) ||
+                                parsedId < 0 ||
+                                parsedId > 10000 ||
+                                !Number.isFinite(parsedOldId) ||
+                                parsedOldId < 0 ||
+                                parsedOldId > 10000
+                              ) {
+                                pushToast(
+                                  'error',
+                                  'Invalid Rate',
+                                  'Sabhi rates ₹0 se ₹10,000 ke beech valid hone chahiye.',
+                                );
+                                return;
+                              }
+                              setSavingCustomRateUid(row.user.uid);
+                              try {
+                                await adminSetUserCustomPerLinkRates(userProfile, row.user, {
+                                  page: parsedPage,
+                                  id: parsedId,
+                                  oldId: parsedOldId,
+                                });
+                                pushToast(
+                                  'success',
+                                  'Custom Rates Saved',
+                                  `${row.email}: Pages ${formatINR(parsedPage)} · ID ${formatINR(parsedId)} · Old ID ${formatINR(parsedOldId)}`,
+                                );
+                                setEditingRateUid(null);
+                              } catch (err) {
+                                pushToast(
+                                  'error',
+                                  'Update Failed',
+                                  err instanceof Error ? err.message : 'Unable to save custom rates.',
+                                );
+                              } finally {
+                                setSavingCustomRateUid(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-amber-600 to-fuchsia-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-xs whitespace-nowrap"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <Save className="w-3.5 h-3.5" />
+                            {savingCustomRateUid === row.user.uid ? 'Saving...' : 'Save Rates'}
                           </button>
                         </div>
                       </div>

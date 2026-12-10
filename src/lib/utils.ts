@@ -256,38 +256,65 @@ export function isPlanPaymentRequired(
   return settings?.requirePlanPayment !== false;
 }
 
+type CustomPerLinkUser = Pick<
+  UserProfile,
+  'customPerLinkAmount' | 'customPerLinkAmountId' | 'customPerLinkAmountOldId'
+>;
+
+function isValidCustomRateNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
 export function hasCustomPerLinkAmount(
-  user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+  user?: CustomPerLinkUser | null,
+  category?: FacebookLinkCategory,
 ): boolean {
-  return Boolean(
-    user &&
-      typeof user.customPerLinkAmount === 'number' &&
-      Number.isFinite(user.customPerLinkAmount) &&
-      user.customPerLinkAmount >= 0,
+  if (!user) return false;
+  if (category === 'facebook_id') {
+    return isValidCustomRateNumber(user.customPerLinkAmountId);
+  }
+  if (category === 'old_facebook_id') {
+    return isValidCustomRateNumber(user.customPerLinkAmountOldId);
+  }
+  if (category === 'facebook_page') {
+    return isValidCustomRateNumber(user.customPerLinkAmount);
+  }
+  return (
+    isValidCustomRateNumber(user.customPerLinkAmount) ||
+    isValidCustomRateNumber(user.customPerLinkAmountId) ||
+    isValidCustomRateNumber(user.customPerLinkAmountOldId)
   );
 }
 
 export function getPerLinkAmount(
   settings: AdminSettings,
-  user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+  user?: CustomPerLinkUser | null,
   category: FacebookLinkCategory = 'facebook_page',
 ): number {
-  if (hasCustomPerLinkAmount(user) && user?.customPerLinkAmount != null) {
-    return round2(Math.max(0, Math.min(10000, user.customPerLinkAmount)));
-  }
-  if (
-    category === 'facebook_id' &&
-    typeof settings.perLinkAmountId === 'number' &&
-    Number.isFinite(settings.perLinkAmountId)
-  ) {
-    return round2(Math.max(0, Math.min(10000, settings.perLinkAmountId)));
-  }
-  if (
-    category === 'old_facebook_id' &&
-    typeof settings.perLinkAmountOldId === 'number' &&
-    Number.isFinite(settings.perLinkAmountOldId)
-  ) {
-    return round2(Math.max(0, Math.min(10000, settings.perLinkAmountOldId)));
+  if (category === 'facebook_id') {
+    if (isValidCustomRateNumber(user?.customPerLinkAmountId)) {
+      return round2(Math.max(0, Math.min(10000, user.customPerLinkAmountId)));
+    }
+    if (
+      typeof settings.perLinkAmountId === 'number' &&
+      Number.isFinite(settings.perLinkAmountId)
+    ) {
+      return round2(Math.max(0, Math.min(10000, settings.perLinkAmountId)));
+    }
+  } else if (category === 'old_facebook_id') {
+    if (isValidCustomRateNumber(user?.customPerLinkAmountOldId)) {
+      return round2(Math.max(0, Math.min(10000, user.customPerLinkAmountOldId)));
+    }
+    if (
+      typeof settings.perLinkAmountOldId === 'number' &&
+      Number.isFinite(settings.perLinkAmountOldId)
+    ) {
+      return round2(Math.max(0, Math.min(10000, settings.perLinkAmountOldId)));
+    }
+  } else {
+    if (isValidCustomRateNumber(user?.customPerLinkAmount)) {
+      return round2(Math.max(0, Math.min(10000, user.customPerLinkAmount)));
+    }
   }
   return typeof settings.perLinkAmount === 'number' && Number.isFinite(settings.perLinkAmount)
     ? round2(Math.max(0, Math.min(10000, settings.perLinkAmount)))
@@ -306,7 +333,7 @@ export function getAffiliateCommissionPercent(settings: AdminSettings): number {
 
 export function getPerApprovedPageCommission(
   settings: AdminSettings,
-  user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+  user?: CustomPerLinkUser | null,
   category: FacebookLinkCategory = 'facebook_page',
 ): number {
   const perLink = getPerLinkAmount(settings, user, category);
@@ -317,7 +344,7 @@ export function getPerApprovedPageCommission(
 export function calculateLinksTotalAmount(
   links: Pick<FacebookPageLink, 'linkCategory'>[],
   settings: AdminSettings,
-  user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+  user?: CustomPerLinkUser | null,
 ): number {
   let total = 0;
   for (const link of links) {

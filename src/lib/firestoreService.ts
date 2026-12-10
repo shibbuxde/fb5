@@ -3814,31 +3814,43 @@ export async function adminSetUserCustomPerLinkRate(
   admin: UserProfile,
   targetUser: UserProfile,
   customRate: number | null,
+  category: FacebookLinkCategory = 'facebook_page',
 ): Promise<number | null> {
+  const meta = getLinkCategoryMeta(category);
   let sanitizedRate: number | null = null;
   if (customRate !== null) {
     const parsed = Number(customRate);
     if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
-      throw new Error('Custom per-page rate must be between ₹0 and ₹10,000.');
+      throw new Error(`Custom ${meta.label} rate must be between ₹0 and ₹10,000.`);
     }
     sanitizedRate = round2(parsed);
   }
 
+  const fieldName =
+    category === 'facebook_id'
+      ? 'customPerLinkAmountId'
+      : category === 'old_facebook_id'
+        ? 'customPerLinkAmountOldId'
+        : 'customPerLinkAmount';
+
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, 'users', targetUser.uid), {
-      customPerLinkAmount: sanitizedRate,
+      [fieldName]: sanitizedRate,
       updatedAt: serverTimestamp(),
     });
 
     batch.set(doc(db, 'notifications', generateDocId('ntf')), {
       userId: targetUser.uid,
       eventType: 'custom_rate_updated',
-      title: sanitizedRate === null ? 'Per-Page Rate Reset to Default' : 'Custom Per-Page Rate Updated',
+      title:
+        sanitizedRate === null
+          ? `${meta.label} Rate Reset to Default`
+          : `Custom ${meta.label} Rate Updated`,
       message: (
         sanitizedRate === null
-          ? 'Admin has reset your per-page payout rate to the standard global rate.'
-          : `Admin has set your custom per-page payout rate to ₹${sanitizedRate.toFixed(2)} per approved page.`
+          ? `Admin has reset your ${meta.label} payout rate to the standard global rate.`
+          : `Admin has set your custom ${meta.label} payout rate to ₹${sanitizedRate.toFixed(2)} per approved link.`
       ).slice(0, 600),
       read: false,
       createdAt: serverTimestamp(),
@@ -3847,17 +3859,88 @@ export async function adminSetUserCustomPerLinkRate(
     batch.set(doc(db, 'admin_activity_logs', generateDocId('log')), {
       adminUid: admin.uid,
       adminEmail: admin.email,
-      action: sanitizedRate === null ? 'Reset User Per-Page Rate' : 'Set Custom Per-Page Rate',
+      action:
+        sanitizedRate === null
+          ? `Reset User ${meta.label} Rate`
+          : `Set Custom ${meta.label} Rate`,
       targetType: 'user',
       targetId: targetUser.uid,
-      details: `${targetUser.email} (${targetUser.userCode}) -> ${
-        sanitizedRate === null ? 'Global Default' : `₹${sanitizedRate.toFixed(2)}/page`
+      details: `${targetUser.email} (${targetUser.userCode}) [${meta.label}] -> ${
+        sanitizedRate === null ? 'Global Default' : `₹${sanitizedRate.toFixed(2)}/link`
       }`.slice(0, 1000),
       createdAt: serverTimestamp(),
     });
 
     await batch.commit();
     return sanitizedRate;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+export async function adminSetUserCustomPerLinkRates(
+  admin: UserProfile,
+  targetUser: UserProfile,
+  rates: {
+    page: number | null;
+    id: number | null;
+    oldId: number | null;
+  },
+): Promise<{ page: number | null; id: number | null; oldId: number | null }> {
+  const sanitizeOne = (val: number | null, label: string): number | null => {
+    if (val === null) return null;
+    const parsed = Number(val);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
+      throw new Error(`Custom ${label} rate must be between ₹0 and ₹10,000.`);
+    }
+    return round2(parsed);
+  };
+
+  const clean = {
+    page: sanitizeOne(rates.page, 'Facebook Page'),
+    id: sanitizeOne(rates.id, 'Facebook ID'),
+    oldId: sanitizeOne(rates.oldId, 'Old Facebook ID'),
+  };
+  const allReset = clean.page === null && clean.id === null && clean.oldId === null;
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', targetUser.uid), {
+      customPerLinkAmount: clean.page,
+      customPerLinkAmountId: clean.id,
+      customPerLinkAmountOldId: clean.oldId,
+      updatedAt: serverTimestamp(),
+    });
+
+    const summary = `Pages: ${clean.page === null ? 'Default' : `₹${clean.page.toFixed(2)}`} · ID: ${
+      clean.id === null ? 'Default' : `₹${clean.id.toFixed(2)}`
+    } · Old ID: ${clean.oldId === null ? 'Default' : `₹${clean.oldId.toFixed(2)}`}`;
+
+    batch.set(doc(db, 'notifications', generateDocId('ntf')), {
+      userId: targetUser.uid,
+      eventType: 'custom_rate_updated',
+      title: allReset ? 'Payout Rates Reset to Default' : 'Custom Payout Rates Updated',
+      message: (
+        allReset
+          ? 'Admin has reset your Facebook Pages, Facebook ID, and Old Facebook ID payout rates to the standard global rates.'
+          : `Admin updated your custom per-link rates — ${summary}.`
+      ).slice(0, 600),
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'admin_activity_logs', generateDocId('log')), {
+      adminUid: admin.uid,
+      adminEmail: admin.email,
+      action: allReset ? 'Reset User Per-Link Rates' : 'Set Custom Per-Link Rates',
+      targetType: 'user',
+      targetId: targetUser.uid,
+      details: `${targetUser.email} (${targetUser.userCode}) -> ${summary}`.slice(0, 1000),
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return clean;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${targetUser.uid}`);
   }

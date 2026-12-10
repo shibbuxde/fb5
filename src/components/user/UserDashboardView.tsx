@@ -548,7 +548,7 @@ export function UserDashboardView() {
                 {formatINR(pagesPerLinkRate)}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                {hasDifferentCategoryRates && !isCustomRate ? (
+                {hasDifferentCategoryRates ? (
                   <span className="font-mono font-semibold text-indigo-700">
                     Pages {formatINR(pagesPerLinkRate)} · ID {formatINR(idPerLinkRate)} · Old ID{' '}
                     {formatINR(oldIdPerLinkRate)}

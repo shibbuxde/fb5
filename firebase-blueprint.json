@@ -76,7 +76,9 @@
         "activePlanPurchaseId": { "type": "string", "maxLength": 128 },
         "assignedPageName": { "type": "string", "maxLength": 120 },
         "assignedPageNameId": { "type": "string", "maxLength": 128 },
-        "customPerLinkAmount": { "type": "number", "description": "Optional per-user/per-Gmail custom per-page payout rate set by Admin (0-10000, overrides global perLinkAmount)." },
+        "customPerLinkAmount": { "type": "number", "description": "Optional per-user/per-Gmail custom Facebook Page payout rate set by Admin (0-10000, overrides global perLinkAmount)." },
+        "customPerLinkAmountId": { "type": "number", "description": "Optional per-user/per-Gmail custom Facebook ID payout rate set by Admin (0-10000, overrides global perLinkAmountId)." },
+        "customPerLinkAmountOldId": { "type": "number", "description": "Optional per-user/per-Gmail custom Old Facebook ID payout rate set by Admin (0-10000, overrides global perLinkAmountOldId)." },
         "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

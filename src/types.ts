@@ -134,6 +134,8 @@ export interface UserProfile {
   assignedPageName?: string;
   assignedPageNameId?: string;
   customPerLinkAmount?: number | null;
+  customPerLinkAmountId?: number | null;
+  customPerLinkAmountOldId?: number | null;
   accountStatus: 'active' | 'suspended';
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;

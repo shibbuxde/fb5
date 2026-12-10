@@ -113,9 +113,13 @@ export function AdminUserReferralInspector({
   const [pageRejectReasons, setPageRejectReasons] = useState<Record<string, string>>({});
   const [deleteConfirmUser, setDeleteConfirmUser] = useState<UserProfile | null>(null);
   const [customRateInput, setCustomRateInput] = useState('');
+  const [customIdRateInput, setCustomIdRateInput] = useState('');
+  const [customOldIdRateInput, setCustomOldIdRateInput] = useState('');
 
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
-  const globalPerLinkRate = getPerLinkAmount(settings);
+  const globalPerLinkRate = getPerLinkAmount(settings, null, 'facebook_page');
+  const globalIdRate = getPerLinkAmount(settings, null, 'facebook_id');
+  const globalOldIdRate = getPerLinkAmount(settings, null, 'old_facebook_id');
 
   const referralRowMap = useMemo(
     () => new Map(analytics.referralTree.map((row) => [row.referrer.uid, row])),
@@ -165,19 +169,33 @@ export function AdminUserReferralInspector({
   }, [selectedUid, analytics.userMap, filteredUsers, data.users]);
 
   const selectedUser: UserProfile | null = activeUid ? analytics.userMap.get(activeUid) || null : null;
-  const perLinkRate = getPerLinkAmount(settings, selectedUser);
+  const perLinkRate = getPerLinkAmount(settings, selectedUser, 'facebook_page');
+  const perLinkIdRate = getPerLinkAmount(settings, selectedUser, 'facebook_id');
+  const perLinkOldIdRate = getPerLinkAmount(settings, selectedUser, 'old_facebook_id');
+  const selectedHasCustomPageRate = hasCustomPerLinkAmount(selectedUser, 'facebook_page');
+  const selectedHasCustomIdRate = hasCustomPerLinkAmount(selectedUser, 'facebook_id');
+  const selectedHasCustomOldIdRate = hasCustomPerLinkAmount(selectedUser, 'old_facebook_id');
   const selectedHasCustomRate = hasCustomPerLinkAmount(selectedUser);
 
-  // Sync referrer selector & custom per-page rate input when selected user changes
+  // Sync referrer selector & custom per-category rate inputs when selected user changes
   useEffect(() => {
     if (selectedUser) {
       setChosenReferrerUid(selectedUser.referredByUid || '');
       setQuickBonusChildUid(null);
       setQuickBonusAmt('');
       setQuickBonusNote('');
-      setCustomRateInput(String(getPerLinkAmount(settings, selectedUser)));
+      setCustomRateInput(String(getPerLinkAmount(settings, selectedUser, 'facebook_page')));
+      setCustomIdRateInput(String(getPerLinkAmount(settings, selectedUser, 'facebook_id')));
+      setCustomOldIdRateInput(String(getPerLinkAmount(settings, selectedUser, 'old_facebook_id')));
     }
-  }, [selectedUser?.uid, selectedUser?.referredByUid, selectedUser?.customPerLinkAmount, settings]);
+  }, [
+    selectedUser?.uid,
+    selectedUser?.referredByUid,
+    selectedUser?.customPerLinkAmount,
+    selectedUser?.customPerLinkAmountId,
+    selectedUser?.customPerLinkAmountOldId,
+    settings,
+  ]);
 
   // Navigate to a user (optionally pushing current user to breadcrumb trail)
   const inspectUser = (nextUid: string, pushTrail = false) => {
@@ -861,7 +879,8 @@ export function AdminUserReferralInspector({
                           : 'text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border-indigo-200'
                       }`}
                     >
-                      Rate: {formatINR(perLinkRate)}/pg {selectedHasCustomRate ? '(Custom)' : '(Default)'}
+                      Pages {formatINR(perLinkRate)} · ID {formatINR(perLinkIdRate)} · Old ID{' '}
+                      {formatINR(perLinkOldIdRate)} {selectedHasCustomRate ? '(Custom)' : '(Default)'}
                     </button>
                     <button
                       type="button"
@@ -1823,152 +1842,245 @@ export function AdminUserReferralInspector({
                   </div>
                 </div>
 
-                {/* Custom Per-Page Payout Rate for this Specific Gmail */}
-                <div className="bg-white/95 border-2 border-amber-200/90 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-extrabold text-amber-950 flex items-center gap-1.5">
-                        <Tag className="w-4 h-4 text-amber-600" />
-                        Custom Per-Page Payout Rate (Is Gmail Ke Liye)
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        <span className="font-mono font-bold text-violet-800 break-all">
-                          {selectedUser.email}
-                        </span>{' '}
-                        ka per-page payout apni marzi se kam ya jyada set karein. Global Default:{' '}
-                        <span className="font-mono font-bold text-slate-800">
-                          {formatINR(globalPerLinkRate)}/page
+                {/* Custom Per-Link Payout Rates for this Specific Gmail (Pages, Facebook ID, Old Facebook ID) */}
+                {(
+                  [
+                    {
+                      category: 'facebook_page' as const,
+                      title: 'Custom Per-Page Payout Rate (Is Gmail Ke Liye)',
+                      descLabel: 'per-page',
+                      unit: 'pg',
+                      unitFull: 'page',
+                      globalRate: globalPerLinkRate,
+                      activeRate: perLinkRate,
+                      hasCustom: selectedHasCustomPageRate,
+                      inputVal: customRateInput,
+                      setInputVal: setCustomRateInput,
+                      presets: [1, 1.5, 2, 3, 5, 10],
+                      busyKey: 'customRatePage',
+                      borderCls: 'border-amber-200/90',
+                      titleCls: 'text-amber-950',
+                      iconCls: 'text-amber-600',
+                      badgeCustomCls: 'bg-amber-100 text-amber-900 border-amber-300',
+                      presetActiveCls: 'bg-gradient-to-r from-amber-600 to-fuchsia-600 text-white border-transparent shadow-xs',
+                      presetIdleCls: 'bg-amber-50/60 text-amber-950 border-amber-200 hover:bg-amber-100',
+                      inputBorderCls: 'border-amber-300 focus:ring-amber-400',
+                      saveBtnCls: 'bg-gradient-to-r from-amber-600 to-fuchsia-600',
+                    },
+                    {
+                      category: 'facebook_id' as const,
+                      title: 'Custom Facebook ID Payout Rate (Is Gmail Ke Liye)',
+                      descLabel: 'Facebook ID',
+                      unit: 'id',
+                      unitFull: 'Facebook ID',
+                      globalRate: globalIdRate,
+                      activeRate: perLinkIdRate,
+                      hasCustom: selectedHasCustomIdRate,
+                      inputVal: customIdRateInput,
+                      setInputVal: setCustomIdRateInput,
+                      presets: [1, 1.5, 2, 3, 5, 10],
+                      busyKey: 'customRateId',
+                      borderCls: 'border-cyan-200/90',
+                      titleCls: 'text-cyan-950',
+                      iconCls: 'text-cyan-600',
+                      badgeCustomCls: 'bg-cyan-100 text-cyan-900 border-cyan-300',
+                      presetActiveCls: 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white border-transparent shadow-xs',
+                      presetIdleCls: 'bg-cyan-50/60 text-cyan-950 border-cyan-200 hover:bg-cyan-100',
+                      inputBorderCls: 'border-cyan-300 focus:ring-cyan-400',
+                      saveBtnCls: 'bg-gradient-to-r from-cyan-600 to-blue-600',
+                    },
+                    {
+                      category: 'old_facebook_id' as const,
+                      title: 'Custom Old Facebook ID Payout Rate (Is Gmail Ke Liye)',
+                      descLabel: 'Old Facebook ID',
+                      unit: 'old',
+                      unitFull: 'Old Facebook ID',
+                      globalRate: globalOldIdRate,
+                      activeRate: perLinkOldIdRate,
+                      hasCustom: selectedHasCustomOldIdRate,
+                      inputVal: customOldIdRateInput,
+                      setInputVal: setCustomOldIdRateInput,
+                      presets: [2, 5, 10, 15, 20, 30],
+                      busyKey: 'customRateOldId',
+                      borderCls: 'border-orange-200/90',
+                      titleCls: 'text-orange-950',
+                      iconCls: 'text-orange-600',
+                      badgeCustomCls: 'bg-orange-100 text-orange-900 border-orange-300',
+                      presetActiveCls: 'bg-gradient-to-r from-orange-500 to-rose-600 text-white border-transparent shadow-xs',
+                      presetIdleCls: 'bg-orange-50/60 text-orange-950 border-orange-200 hover:bg-orange-100',
+                      inputBorderCls: 'border-orange-300 focus:ring-orange-400',
+                      saveBtnCls: 'bg-gradient-to-r from-orange-500 to-rose-600',
+                    },
+                  ] as const
+                ).map((cfg) => {
+                  const previewVal = Number.isFinite(Number(cfg.inputVal))
+                    ? Number(cfg.inputVal)
+                    : cfg.activeRate;
+                  const previewUser =
+                    cfg.category === 'facebook_id'
+                      ? { customPerLinkAmountId: previewVal }
+                      : cfg.category === 'old_facebook_id'
+                        ? { customPerLinkAmountOldId: previewVal }
+                        : { customPerLinkAmount: previewVal };
+                  return (
+                    <div
+                      key={cfg.category}
+                      className={`bg-white/95 border-2 ${cfg.borderCls} rounded-3xl p-4 sm:p-5 shadow-sm space-y-4`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                        <div>
+                          <h3 className={`text-sm font-extrabold ${cfg.titleCls} flex items-center gap-1.5`}>
+                            <Tag className={`w-4 h-4 ${cfg.iconCls}`} />
+                            {cfg.title}
+                          </h3>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            <span className="font-mono font-bold text-violet-800 break-all">
+                              {selectedUser.email}
+                            </span>{' '}
+                            ka {cfg.descLabel} payout apni marzi se kam ya jyada set karein. Global
+                            Default:{' '}
+                            <span className="font-mono font-bold text-slate-800">
+                              {formatINR(cfg.globalRate)}/{cfg.unitFull}
+                            </span>
+                            .
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex items-center self-start px-2.5 py-1 rounded-xl text-xs font-extrabold border whitespace-nowrap ${
+                            cfg.hasCustom
+                              ? cfg.badgeCustomCls
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          Active: {formatINR(cfg.activeRate)}/{cfg.unit}{' '}
+                          {cfg.hasCustom ? '· Custom' : '· Global Default'}
                         </span>
-                        .
-                      </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {cfg.presets.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => cfg.setInputVal(String(preset))}
+                            className={`px-3 py-1.5 text-xs font-mono font-bold rounded-xl border transition-colors ${
+                              Number(cfg.inputVal) === preset
+                                ? cfg.presetActiveCls
+                                : cfg.presetIdleCls
+                            }`}
+                          >
+                            ₹{preset}/{cfg.unit}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                        <div className="relative flex-1 sm:max-w-[200px]">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
+                            ₹
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={10000}
+                            step="0.01"
+                            value={cfg.inputVal}
+                            onChange={(e) => cfg.setInputVal(e.target.value)}
+                            placeholder="e.g. 2.50"
+                            className={`w-full pl-7 pr-3 py-2.5 text-sm font-mono font-extrabold bg-white border ${cfg.inputBorderCls} rounded-xl focus:outline-none focus:ring-2`}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={busyAction === cfg.busyKey}
+                          onClick={async () => {
+                            if (!adminUser || !selectedUser) return;
+                            const parsed = Number(cfg.inputVal);
+                            if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
+                              pushToast(
+                                'error',
+                                'Invalid Rate',
+                                '₹0 se ₹10,000 ke beech valid amount daalein.',
+                              );
+                              return;
+                            }
+                            setBusyAction(cfg.busyKey);
+                            try {
+                              const saved = await adminSetUserCustomPerLinkRate(
+                                adminUser,
+                                selectedUser,
+                                parsed,
+                                cfg.category,
+                              );
+                              pushToast(
+                                'success',
+                                `Custom ${cfg.unitFull} Rate Saved`,
+                                `${selectedUser.email} ka ${cfg.descLabel} rate ab ${formatINR(saved ?? cfg.globalRate)}/${cfg.unit} hai.`,
+                              );
+                            } catch (err) {
+                              pushToast(
+                                'error',
+                                'Rate Update Failed',
+                                err instanceof Error ? err.message : 'Unable to save custom rate.',
+                              );
+                            } finally {
+                              setBusyAction(null);
+                            }
+                          }}
+                          className={`px-4 py-2.5 text-xs font-extrabold text-white ${cfg.saveBtnCls} hover:brightness-110 disabled:opacity-50 rounded-xl shadow-xs whitespace-nowrap`}
+                        >
+                          {busyAction === cfg.busyKey ? 'Saving...' : 'Save Custom Rate'}
+                        </button>
+
+                        {cfg.hasCustom ? (
+                          <button
+                            type="button"
+                            disabled={busyAction === cfg.busyKey}
+                            onClick={async () => {
+                              if (!adminUser || !selectedUser) return;
+                              setBusyAction(cfg.busyKey);
+                              try {
+                                await adminSetUserCustomPerLinkRate(
+                                  adminUser,
+                                  selectedUser,
+                                  null,
+                                  cfg.category,
+                                );
+                                pushToast(
+                                  'info',
+                                  'Reset to Global Default',
+                                  `${selectedUser.email} ka ${cfg.descLabel} rate ab global default (${formatINR(cfg.globalRate)}) follow karega.`,
+                                );
+                              } catch (err) {
+                                pushToast(
+                                  'error',
+                                  'Reset Failed',
+                                  err instanceof Error ? err.message : 'Unable to reset rate.',
+                                );
+                              } finally {
+                                setBusyAction(null);
+                              }
+                            }}
+                            className="px-4 py-2.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl whitespace-nowrap"
+                          >
+                            Reset to Default ({formatINR(cfg.globalRate)})
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <div className="text-[11px] text-slate-500">
+                        Affiliate commission preview ({getAffiliateCommissionPercent(settings)}%):{' '}
+                        <span className="font-mono font-bold text-emerald-700">
+                          {formatINR(
+                            getPerApprovedPageCommission(settings, previewUser, cfg.category),
+                          )}
+                        </span>{' '}
+                        per approved {cfg.unitFull}.
+                      </div>
                     </div>
-                    <span
-                      className={`inline-flex items-center self-start px-2.5 py-1 rounded-xl text-xs font-extrabold border whitespace-nowrap ${
-                        selectedHasCustomRate
-                          ? 'bg-amber-100 text-amber-900 border-amber-300'
-                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                      }`}
-                    >
-                      Active: {formatINR(perLinkRate)}/pg {selectedHasCustomRate ? '· Custom' : '· Global Default'}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[1, 1.5, 2, 3, 5, 10].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setCustomRateInput(String(preset))}
-                        className={`px-3 py-1.5 text-xs font-mono font-bold rounded-xl border transition-colors ${
-                          Number(customRateInput) === preset
-                            ? 'bg-gradient-to-r from-amber-600 to-fuchsia-600 text-white border-transparent shadow-xs'
-                            : 'bg-amber-50/60 text-amber-950 border-amber-200 hover:bg-amber-100'
-                        }`}
-                      >
-                        ₹{preset}/pg
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                    <div className="relative flex-1 sm:max-w-[200px]">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
-                        ₹
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={10000}
-                        step="0.01"
-                        value={customRateInput}
-                        onChange={(e) => setCustomRateInput(e.target.value)}
-                        placeholder="e.g. 2.50"
-                        className="w-full pl-7 pr-3 py-2.5 text-sm font-mono font-extrabold bg-white border border-amber-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-400"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={busyAction === 'customRate'}
-                      onClick={async () => {
-                        if (!adminUser || !selectedUser) return;
-                        const parsed = Number(customRateInput);
-                        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
-                          pushToast('error', 'Invalid Rate', '₹0 se ₹10,000 ke beech valid amount daalein.');
-                          return;
-                        }
-                        setBusyAction('customRate');
-                        try {
-                          const saved = await adminSetUserCustomPerLinkRate(
-                            adminUser,
-                            selectedUser,
-                            parsed,
-                          );
-                          pushToast(
-                            'success',
-                            'Custom Per-Page Rate Saved',
-                            `${selectedUser.email} ka rate ab ${formatINR(saved ?? globalPerLinkRate)}/page hai.`,
-                          );
-                        } catch (err) {
-                          pushToast(
-                            'error',
-                            'Rate Update Failed',
-                            err instanceof Error ? err.message : 'Unable to save custom rate.',
-                          );
-                        } finally {
-                          setBusyAction(null);
-                        }
-                      }}
-                      className="px-4 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-amber-600 to-fuchsia-600 hover:brightness-110 disabled:opacity-50 rounded-xl shadow-xs whitespace-nowrap"
-                    >
-                      {busyAction === 'customRate' ? 'Saving...' : 'Save Custom Rate'}
-                    </button>
-
-                    {selectedHasCustomRate ? (
-                      <button
-                        type="button"
-                        disabled={busyAction === 'customRate'}
-                        onClick={async () => {
-                          if (!adminUser || !selectedUser) return;
-                          setBusyAction('customRate');
-                          try {
-                            await adminSetUserCustomPerLinkRate(adminUser, selectedUser, null);
-                            pushToast(
-                              'info',
-                              'Reset to Global Default',
-                              `${selectedUser.email} ab global rate (${formatINR(globalPerLinkRate)}/page) follow karega.`,
-                            );
-                          } catch (err) {
-                            pushToast(
-                              'error',
-                              'Reset Failed',
-                              err instanceof Error ? err.message : 'Unable to reset rate.',
-                            );
-                          } finally {
-                            setBusyAction(null);
-                          }
-                        }}
-                        className="px-4 py-2.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl whitespace-nowrap"
-                      >
-                        Reset to Default ({formatINR(globalPerLinkRate)})
-                      </button>
-                    ) : null}
-                  </div>
-
-                  <div className="text-[11px] text-slate-500">
-                    Affiliate commission preview ({getAffiliateCommissionPercent(settings)}%):{' '}
-                    <span className="font-mono font-bold text-emerald-700">
-                      {formatINR(
-                        getPerApprovedPageCommission(settings, {
-                          customPerLinkAmount: Number.isFinite(Number(customRateInput))
-                            ? Number(customRateInput)
-                            : perLinkRate,
-                        }),
-                      )}
-                    </span>{' '}
-                    per approved page.
-                  </div>
-                </div>
+                  );
+                })}
 
                 {/* Change / Link / Unlink Referrer */}
                 <div className="bg-white/95 border-2 border-violet-100 rounded-3xl p-5 shadow-sm space-y-3">
