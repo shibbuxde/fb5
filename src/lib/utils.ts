@@ -1,10 +1,53 @@
 import { Timestamp } from 'firebase/firestore';
-import type { AdminSettings, PlanCardConfig, PlanPagesCount, TelegramCardsConfig, UserProfile } from '../types';
+import type {
+  AdminSettings,
+  FacebookLinkCategory,
+  FacebookPageLink,
+  PlanCardConfig,
+  PlanPagesCount,
+  TelegramCardsConfig,
+  UserProfile,
+} from '../types';
 
 export const DEFAULT_TRAINING_BANNER = '/src/assets/images/training_banner_hero_1795276292526.jpg';
 export const AUTH_SHOWCASE_IMAGE = '/src/assets/images/auth_editorial_workspace_1795276290450.jpg';
 
 export const MAX_LINKS_PER_SECTION = 500;
+export const TOTAL_LINK_SECTIONS = 3;
+
+export function getLinkCategoryMeta(category?: FacebookLinkCategory): {
+  category: FacebookLinkCategory;
+  label: string;
+  pluralLabel: string;
+  shortLabel: string;
+  slotPrefix: string;
+} {
+  if (category === 'facebook_id') {
+    return {
+      category: 'facebook_id',
+      label: 'Facebook ID',
+      pluralLabel: 'Facebook IDs',
+      shortLabel: 'FB ID',
+      slotPrefix: 'ID',
+    };
+  }
+  if (category === 'old_facebook_id') {
+    return {
+      category: 'old_facebook_id',
+      label: 'Old Facebook ID',
+      pluralLabel: 'Old Facebook IDs',
+      shortLabel: 'Old FB ID',
+      slotPrefix: 'OLD',
+    };
+  }
+  return {
+    category: 'facebook_page',
+    label: 'Facebook Page',
+    pluralLabel: 'Facebook Pages',
+    shortLabel: 'FB Page',
+    slotPrefix: 'PG',
+  };
+}
 
 export const DUPLICATE_FB_ERROR_MESSAGE =
   'Ye link pehle hi submit ho chuki hai, kripya koi aur link daalein. (Duplicate links are not allowed.)';
@@ -65,6 +108,8 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   plan100WeeklyCommission: 500,
   plan150WeeklyCommission: 750,
   perLinkAmount: 1.5,
+  perLinkAmountId: 1.5,
+  perLinkAmountOldId: 1.5,
   affiliateCommissionPercent: 10,
   minWithdrawalLimit: 500,
   weeklyPayoutDay: 'Sunday',
@@ -225,12 +270,27 @@ export function hasCustomPerLinkAmount(
 export function getPerLinkAmount(
   settings: AdminSettings,
   user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+  category: FacebookLinkCategory = 'facebook_page',
 ): number {
   if (hasCustomPerLinkAmount(user) && user?.customPerLinkAmount != null) {
     return round2(Math.max(0, Math.min(10000, user.customPerLinkAmount)));
   }
+  if (
+    category === 'facebook_id' &&
+    typeof settings.perLinkAmountId === 'number' &&
+    Number.isFinite(settings.perLinkAmountId)
+  ) {
+    return round2(Math.max(0, Math.min(10000, settings.perLinkAmountId)));
+  }
+  if (
+    category === 'old_facebook_id' &&
+    typeof settings.perLinkAmountOldId === 'number' &&
+    Number.isFinite(settings.perLinkAmountOldId)
+  ) {
+    return round2(Math.max(0, Math.min(10000, settings.perLinkAmountOldId)));
+  }
   return typeof settings.perLinkAmount === 'number' && Number.isFinite(settings.perLinkAmount)
-    ? Math.max(0, settings.perLinkAmount)
+    ? round2(Math.max(0, Math.min(10000, settings.perLinkAmount)))
     : 1.5;
 }
 
@@ -247,10 +307,23 @@ export function getAffiliateCommissionPercent(settings: AdminSettings): number {
 export function getPerApprovedPageCommission(
   settings: AdminSettings,
   user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+  category: FacebookLinkCategory = 'facebook_page',
 ): number {
-  const perLink = getPerLinkAmount(settings, user);
+  const perLink = getPerLinkAmount(settings, user, category);
   const pct = getAffiliateCommissionPercent(settings);
   return round2((perLink * pct) / 100);
+}
+
+export function calculateLinksTotalAmount(
+  links: Pick<FacebookPageLink, 'linkCategory'>[],
+  settings: AdminSettings,
+  user?: Pick<UserProfile, 'customPerLinkAmount'> | null,
+): number {
+  let total = 0;
+  for (const link of links) {
+    total += getPerLinkAmount(settings, user, link.linkCategory || 'facebook_page');
+  }
+  return round2(total);
 }
 
 export function getLinkApprovalBadge(status?: string): {
@@ -871,6 +944,18 @@ export function sanitizeAdminSettings(
       1000000,
     ),
     perLinkAmount: clampRuleNum(src.perLinkAmount, def.perLinkAmount, 0, 10000),
+    perLinkAmountId: clampRuleNum(
+      src.perLinkAmountId,
+      clampRuleNum(src.perLinkAmount, def.perLinkAmount, 0, 10000),
+      0,
+      10000,
+    ),
+    perLinkAmountOldId: clampRuleNum(
+      src.perLinkAmountOldId,
+      clampRuleNum(src.perLinkAmount, def.perLinkAmount, 0, 10000),
+      0,
+      10000,
+    ),
     affiliateCommissionPercent: clampRuleNum(
       src.affiliateCommissionPercent,
       def.affiliateCommissionPercent ?? 10,

@@ -98,7 +98,7 @@ service cloud.firestore {
           'plan50Price', 'plan100Price', 'plan150Price',
           'plan50MonthlySalary', 'plan100MonthlySalary', 'plan150MonthlySalary',
           'plan50WeeklyCommission', 'plan100WeeklyCommission', 'plan150WeeklyCommission',
-          'perLinkAmount', 'affiliateCommissionPercent',
+          'perLinkAmount', 'perLinkAmountId', 'perLinkAmountOldId', 'affiliateCommissionPercent',
           'minWithdrawalLimit', 'weeklyPayoutDay', 'weeklyPayoutTime', 'workDurationDays',
           'workInstructionsGlobal', 'workMaterialTelegram', 'customerSupportTelegram',
           'telegramCardsConfig', 'planCardConfig', 'requirePlanPayment', 'updatedAt'
@@ -107,6 +107,8 @@ service cloud.firestore {
         (!('trainingPrice' in data) || (data.trainingPrice is number && data.trainingPrice >= 0 && data.trainingPrice <= 1000000)) &&
         (!('plan50Price' in data) || (data.plan50Price is number && data.plan50Price >= 0 && data.plan50Price <= 1000000)) &&
         (!('perLinkAmount' in data) || (data.perLinkAmount is number && data.perLinkAmount >= 0 && data.perLinkAmount <= 10000)) &&
+        (!('perLinkAmountId' in data) || (data.perLinkAmountId is number && data.perLinkAmountId >= 0 && data.perLinkAmountId <= 10000)) &&
+        (!('perLinkAmountOldId' in data) || (data.perLinkAmountOldId is number && data.perLinkAmountOldId >= 0 && data.perLinkAmountOldId <= 10000)) &&
         (!('affiliateCommissionPercent' in data) || (data.affiliateCommissionPercent is number && data.affiliateCommissionPercent >= 0 && data.affiliateCommissionPercent <= 100)) &&
         (!('minWithdrawalLimit' in data) || (data.minWithdrawalLimit is number && data.minWithdrawalLimit >= 0 && data.minWithdrawalLimit <= 1000000)) &&
         (!('workMaterialTelegram' in data) || (data.workMaterialTelegram is string && data.workMaterialTelegram.size() <= 100)) &&
@@ -258,7 +260,7 @@ service cloud.firestore {
         reqStr(data, 'planPurchaseId', 1, 128) &&
         data.planPages in [50, 100, 150] &&
         reqNum(data, 'slotIndex', 1, 500) &&
-        (!('linkCategory' in data) || data.linkCategory in ['facebook_page', 'facebook_id']) &&
+        (!('linkCategory' in data) || data.linkCategory in ['facebook_page', 'facebook_id', 'old_facebook_id']) &&
         isFacebookPageUrl(data.rawUrl) &&
         isNormalizedFacebookUrl(data.normalizedUrl) &&
         isValidId(data.canonicalKey) &&
@@ -284,7 +286,7 @@ service cloud.firestore {
         isValidId(data.canonicalKey) &&
         isNormalizedFacebookUrl(data.normalizedUrl) &&
         isFacebookPageUrl(data.rawUrl) &&
-        (!('linkCategory' in data) || data.linkCategory in ['facebook_page', 'facebook_id']) &&
+        (!('linkCategory' in data) || data.linkCategory in ['facebook_page', 'facebook_id', 'old_facebook_id']) &&
         reqStr(data, 'ownerUserId', 1, 128) &&
         reqStr(data, 'ownerUserCode', 3, 32) &&
         optStr(data, 'ownerName', 120) &&
@@ -735,11 +737,11 @@ service cloud.firestore {
           (
             existing().userId == request.auth.uid &&
             (
-              // Action 1: Increment submitted links count (up to 500 Facebook Pages + 500 Facebook IDs = 1000)
+              // Action 1: Increment submitted links count (up to 500 Facebook Pages + 500 Facebook IDs + 500 Old Facebook IDs = 1500)
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['submittedPagesCount', 'updatedAt']) &&
                 incoming().submittedPagesCount >= existing().submittedPagesCount &&
-                incoming().submittedPagesCount <= 1000
+                incoming().submittedPagesCount <= 1500
               ) ||
               // Action 2: Start Work after payment is approved and at least 1 page link is uploaded
               (

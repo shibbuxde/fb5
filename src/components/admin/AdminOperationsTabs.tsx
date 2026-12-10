@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -36,6 +36,7 @@ import {
   formatINR,
   formatTimestamp,
   getAffiliateCommissionPercent,
+  getLinkCategoryMeta,
   getPerApprovedPageCommission,
   getPerLinkAmount,
   getTodayDateKey,
@@ -458,12 +459,23 @@ export function AdminWorkTab({
   const { userProfile, settings, pushToast } = useApp();
   const [subTab, setSubTab] = useState<'by-gmail' | 'all-links' | 'duplicates' | 'daily'>('by-gmail');
 
-  // Admin-editable per-link rate (e.g. ₹1.50 or ₹2) & per-approved-page affiliate commission %
-  const perLinkRate = getPerLinkAmount(settings);
+  // Admin-editable per-link rates (Pages, FB ID, Old FB ID) & per-approved-page affiliate commission %
+  const perLinkRatePages = getPerLinkAmount(settings, null, 'facebook_page');
+  const perLinkRateId = getPerLinkAmount(settings, null, 'facebook_id');
+  const perLinkRateOldId = getPerLinkAmount(settings, null, 'old_facebook_id');
   const affiliatePct = getAffiliateCommissionPercent(settings);
-  const [rateDraft, setRateDraft] = useState(String(perLinkRate));
+  const [rateDraft, setRateDraft] = useState(String(perLinkRatePages));
+  const [rateIdDraft, setRateIdDraft] = useState(String(perLinkRateId));
+  const [rateOldIdDraft, setRateOldIdDraft] = useState(String(perLinkRateOldId));
   const [affiliatePctDraft, setAffiliatePctDraft] = useState(String(affiliatePct));
   const [savingRate, setSavingRate] = useState(false);
+
+  useEffect(() => {
+    setRateDraft(String(perLinkRatePages));
+    setRateIdDraft(String(perLinkRateId));
+    setRateOldIdDraft(String(perLinkRateOldId));
+    setAffiliatePctDraft(String(affiliatePct));
+  }, [perLinkRatePages, perLinkRateId, perLinkRateOldId, affiliatePct]);
 
   // By Gmail filters
   const [gmailFilter, setGmailFilter] = useState<'ALL' | 'TODAY' | 'NONE_TODAY'>('ALL');
@@ -476,7 +488,9 @@ export function AdminWorkTab({
 
   // All links filters
   const [linkFilter, setLinkFilter] = useState<'TODAY' | 'PENDING' | 'ACTIVE' | 'REJECTED' | 'ALL'>('ALL');
-  const [linkCategoryFilter, setLinkCategoryFilter] = useState<'ALL' | 'facebook_page' | 'facebook_id'>('ALL');
+  const [linkCategoryFilter, setLinkCategoryFilter] = useState<
+    'ALL' | 'facebook_page' | 'facebook_id' | 'old_facebook_id'
+  >('ALL');
   const [linkSearch, setLinkSearch] = useState('');
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
 
@@ -493,11 +507,6 @@ export function AdminWorkTab({
   // Duplicate checker
   const [lookupUrl, setLookupUrl] = useState('');
   const [globalSearch, setGlobalSearch] = useState('');
-
-  React.useEffect(() => {
-    setRateDraft(String(perLinkRate));
-    setAffiliatePctDraft(String(affiliatePct));
-  }, [perLinkRate, affiliatePct]);
 
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
 
@@ -644,44 +653,132 @@ export function AdminWorkTab({
         />
       </div>
 
-      {/* Admin Live Controls: Per-Link Amount + Affiliate Commission % Per Approved Page */}
+      {/* Admin Live Controls: Separate Per-Link Rates (Pages / FB ID / Old FB ID) + Affiliate Commission % */}
       <div className="bg-white border-2 border-violet-200 rounded-2xl p-4 sm:px-5 space-y-4 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-3">
           <div>
             <div className="text-xs font-extrabold text-violet-900">
-              Per-Link Amount Control (Shown Beside Every User Link Box)
+              Per-Link Amount Control (Pages, Facebook ID &amp; Old Facebook ID — Alag-Alag Rate)
             </div>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              Yahan se ₹1.50, ₹2, ya koi bhi rate set karein — sabhi users ke link paste boxes aur
-              submitted links ke samne turant update ho jayega.
+              Facebook Pages, Facebook ID, aur Old Facebook ID teeno ke liye alag-alag per-link amount
+              set karein — sabhi users ke respective section boxes me turant update ho jayega.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {[1.5, 2, 2.5, 3].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setRateDraft(String(preset))}
-                className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border transition-colors ${
-                  Number(rateDraft) === preset
-                    ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
-                    : 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
-                }`}
-              >
-                {formatINR(preset)}
-              </button>
-            ))}
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold text-slate-500">₹</span>
-              <input
-                type="number"
-                min={0}
-                max={10000}
-                step="0.5"
-                value={rateDraft}
-                onChange={(e) => setRateDraft(e.target.value)}
-                className="w-20 px-2.5 py-1.5 text-xs font-mono font-extrabold bg-white border-2 border-violet-200 rounded-lg focus:outline-none focus:border-pink-500"
-              />
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {/* 1. Facebook Pages Rate */}
+            <div className="rounded-xl bg-fuchsia-50/60 border border-fuchsia-200 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-fuchsia-900">Facebook Pages</span>
+                <span className="text-[11px] font-mono font-bold text-fuchsia-700">
+                  {formatINR(Math.max(0, Number(rateDraft) || 0))} / link
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[1.5, 2, 2.5, 3].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setRateDraft(String(preset))}
+                    className={`px-2 py-1 text-[11px] font-mono font-bold rounded-lg border transition-colors ${
+                      Number(rateDraft) === preset
+                        ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white border-transparent'
+                        : 'bg-white text-fuchsia-800 border-fuchsia-200 hover:bg-fuchsia-100'
+                    }`}
+                  >
+                    {formatINR(preset)}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1 ml-auto">
+                  <span className="text-xs font-bold text-slate-500">₹</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    step="0.5"
+                    value={rateDraft}
+                    onChange={(e) => setRateDraft(e.target.value)}
+                    className="w-20 px-2 py-1 text-xs font-mono font-extrabold bg-white border-2 border-fuchsia-200 rounded-lg focus:outline-none focus:border-fuchsia-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Facebook ID Rate */}
+            <div className="rounded-xl bg-cyan-50/60 border border-cyan-200 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-cyan-900">Facebook ID</span>
+                <span className="text-[11px] font-mono font-bold text-cyan-700">
+                  {formatINR(Math.max(0, Number(rateIdDraft) || 0))} / link
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[1.5, 2, 3, 5].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setRateIdDraft(String(preset))}
+                    className={`px-2 py-1 text-[11px] font-mono font-bold rounded-lg border transition-colors ${
+                      Number(rateIdDraft) === preset
+                        ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white border-transparent'
+                        : 'bg-white text-cyan-800 border-cyan-200 hover:bg-cyan-100'
+                    }`}
+                  >
+                    {formatINR(preset)}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1 ml-auto">
+                  <span className="text-xs font-bold text-slate-500">₹</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    step="0.5"
+                    value={rateIdDraft}
+                    onChange={(e) => setRateIdDraft(e.target.value)}
+                    className="w-20 px-2 py-1 text-xs font-mono font-extrabold bg-white border-2 border-cyan-200 rounded-lg focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Old Facebook ID Rate */}
+            <div className="rounded-xl bg-amber-50/60 border border-amber-200 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-amber-900">Old Facebook ID</span>
+                <span className="text-[11px] font-mono font-bold text-amber-800">
+                  {formatINR(Math.max(0, Number(rateOldIdDraft) || 0))} / link
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[2, 5, 10, 15].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setRateOldIdDraft(String(preset))}
+                    className={`px-2 py-1 text-[11px] font-mono font-bold rounded-lg border transition-colors ${
+                      Number(rateOldIdDraft) === preset
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-transparent'
+                        : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100'
+                    }`}
+                  >
+                    {formatINR(preset)}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1 ml-auto">
+                  <span className="text-xs font-bold text-slate-500">₹</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    step="0.5"
+                    value={rateOldIdDraft}
+                    onChange={(e) => setRateOldIdDraft(e.target.value)}
+                    className="w-20 px-2 py-1 text-xs font-mono font-extrabold bg-white border-2 border-amber-200 rounded-lg focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -689,22 +786,44 @@ export function AdminWorkTab({
         <div className="pt-3.5 border-t border-violet-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="text-xs font-extrabold text-pink-800">
-              Affiliate Commission (% Per Approved Page)
+              Affiliate Commission (% Per Approved Link)
             </div>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              Har page approve hote hi referrer ko{' '}
+              Har link approve hote hi referrer ko{' '}
               <span className="font-mono font-bold text-emerald-700">
-                {Math.max(0, Math.min(100, Number(affiliatePctDraft) || 0))}% ={' '}
+                {Math.max(0, Math.min(100, Number(affiliatePctDraft) || 0))}%
+              </span>{' '}
+              (Pages:{' '}
+              <span className="font-mono font-bold text-fuchsia-700">
                 {formatINR(
                   round2(
-                    ((Math.max(0, Number(rateDraft) || 0) *
+                    (Math.max(0, Number(rateDraft) || 0) *
                       Math.max(0, Math.min(100, Number(affiliatePctDraft) || 0))) /
-                      100),
+                      100,
                   ),
-                )}{' '}
-                / approved page
+                )}
               </span>{' '}
-              automatically Wallet me credit hoga.
+              · ID:{' '}
+              <span className="font-mono font-bold text-cyan-700">
+                {formatINR(
+                  round2(
+                    (Math.max(0, Number(rateIdDraft) || 0) *
+                      Math.max(0, Math.min(100, Number(affiliatePctDraft) || 0))) /
+                      100,
+                  ),
+                )}
+              </span>{' '}
+              · Old ID:{' '}
+              <span className="font-mono font-bold text-amber-700">
+                {formatINR(
+                  round2(
+                    (Math.max(0, Number(rateOldIdDraft) || 0) *
+                      Math.max(0, Math.min(100, Number(affiliatePctDraft) || 0))) /
+                      100,
+                  ),
+                )}
+              </span>
+              ) automatically Wallet me credit hoga.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -737,7 +856,12 @@ export function AdminWorkTab({
                 type="button"
                 disabled={savingRate}
                 onClick={async () => {
-                  const parsedRate = Math.max(0, Math.min(10000, round2(Number(rateDraft) || 0)));
+                  const parsedPagesRate = Math.max(0, Math.min(10000, round2(Number(rateDraft) || 0)));
+                  const parsedIdRate = Math.max(0, Math.min(10000, round2(Number(rateIdDraft) || 0)));
+                  const parsedOldIdRate = Math.max(
+                    0,
+                    Math.min(10000, round2(Number(rateOldIdDraft) || 0)),
+                  );
                   const parsedPct = Math.max(
                     0,
                     Math.min(100, round2(Number(affiliatePctDraft) || 0)),
@@ -746,13 +870,15 @@ export function AdminWorkTab({
                   try {
                     await adminSaveSettings(userProfile, {
                       ...settings,
-                      perLinkAmount: parsedRate,
+                      perLinkAmount: parsedPagesRate,
+                      perLinkAmountId: parsedIdRate,
+                      perLinkAmountOldId: parsedOldIdRate,
                       affiliateCommissionPercent: parsedPct,
                     });
                     pushToast(
                       'success',
                       'Rates Saved Live',
-                      `Per-Link ${formatINR(parsedRate)} · Affiliate ${parsedPct}% (${formatINR(round2((parsedRate * parsedPct) / 100))}/approved page).`,
+                      `Pages ${formatINR(parsedPagesRate)} · ID ${formatINR(parsedIdRate)} · Old ID ${formatINR(parsedOldIdRate)} · Affiliate ${parsedPct}%`,
                     );
                   } catch (err) {
                     pushToast(
@@ -1025,7 +1151,11 @@ export function AdminWorkTab({
                             <span className="font-mono break-all text-fuchsia-700">{row.email}</span>
                           </div>
                           <div className="text-[11px] text-slate-600">
-                            Global Default: <span className="font-mono font-bold">{formatINR(perLinkRate)}/page</span>
+                            Global Default:{' '}
+                            <span className="font-mono font-bold">
+                              Pages {formatINR(perLinkRatePages)} · ID {formatINR(perLinkRateId)} ·
+                              Old ID {formatINR(perLinkRateOldId)}
+                            </span>
                             {rowHasCustomRate ? (
                               <>
                                 {' · '}Current Custom:{' '}
@@ -1090,7 +1220,7 @@ export function AdminWorkTab({
                                 pushToast(
                                   'success',
                                   'Custom Rate Saved',
-                                  `${row.email} ka per-page payout ab ${formatINR(saved ?? perLinkRate)}/page hai.`,
+                                  `${row.email} ka per-link payout ab ${formatINR(saved ?? perLinkRatePages)}/link hai.`,
                                 );
                                 setEditingRateUid(null);
                               } catch (err) {
@@ -1119,7 +1249,7 @@ export function AdminWorkTab({
                                   pushToast(
                                     'info',
                                     'Reset to Global Default',
-                                    `${row.email} ab global rate (${formatINR(perLinkRate)}/page) follow karega.`,
+                                    `${row.email} ab global rates (Pages ${formatINR(perLinkRatePages)} · ID ${formatINR(perLinkRateId)} · Old ID ${formatINR(perLinkRateOldId)}) follow karega.`,
                                   );
                                   setEditingRateUid(null);
                                 } catch (err) {
@@ -1201,7 +1331,7 @@ export function AdminWorkTab({
                             <div className="max-h-72 overflow-y-auto border border-violet-100 rounded-xl divide-y divide-violet-50">
                             {row.pages.map((pg) => {
                               const submittedToday = isPageSubmittedToday(pg, analytics.todayKey);
-                              const isId = pg.linkCategory === 'facebook_id';
+                              const meta = getLinkCategoryMeta(pg.linkCategory);
                               return (
                                 <div
                                   key={pg.id}
@@ -1210,16 +1340,18 @@ export function AdminWorkTab({
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-2.5 min-w-0">
                                       <span className="font-mono font-bold text-violet-700 shrink-0">
-                                        {isId ? 'ID' : 'PG'} #{pg.slotIndex}
+                                        {meta.slotPrefix} #{pg.slotIndex}
                                       </span>
                                       <span
                                         className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${
-                                          isId
+                                          meta.category === 'facebook_id'
                                             ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
-                                            : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
+                                            : meta.category === 'old_facebook_id'
+                                              ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                              : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
                                         }`}
                                       >
-                                        {isId ? 'FB ID' : 'FB Page'}
+                                        {meta.shortLabel}
                                       </span>
                                       <a
                                         href={pg.rawUrl.startsWith('http') ? pg.rawUrl : `https://${pg.rawUrl}`}
@@ -1237,7 +1369,15 @@ export function AdminWorkTab({
                                       ) : null}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                      <LinkAmountStatus amount={rowPerLinkRate} status={pg.status} compact />
+                                      <LinkAmountStatus
+                                        amount={getPerLinkAmount(
+                                          settings,
+                                          row.user,
+                                          pg.linkCategory || 'facebook_page',
+                                        )}
+                                        status={pg.status}
+                                        compact
+                                      />
                                       {pg.status === 'Pending Approval' ? (
                                         <>
                                           <button
@@ -1344,6 +1484,7 @@ export function AdminWorkTab({
                     { id: 'ALL' as const, label: 'All Sections' },
                     { id: 'facebook_page' as const, label: 'Facebook Pages' },
                     { id: 'facebook_id' as const, label: 'Facebook ID' },
+                    { id: 'old_facebook_id' as const, label: 'Old Facebook ID' },
                   ] as const
                 ).map((cat) => (
                   <button
@@ -1394,7 +1535,8 @@ export function AdminWorkTab({
                   filteredPages.map((pg) => {
                     const owner = analytics.userMap.get(pg.userId);
                     const isToday = isPageSubmittedToday(pg, analytics.todayKey);
-                    const isId = pg.linkCategory === 'facebook_id';
+                    const meta = getLinkCategoryMeta(pg.linkCategory);
+                    const isPageCat = meta.category === 'facebook_page';
                     return (
                       <tr key={pg.id} className="hover:bg-violet-50/30">
                         <td className="py-3 px-4 max-w-xs">
@@ -1410,15 +1552,17 @@ export function AdminWorkTab({
                           <div className="mt-1 flex items-center gap-1.5 text-[11px] font-mono text-slate-500">
                             <span
                               className={`font-sans text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${
-                                isId
+                                meta.category === 'facebook_id'
                                   ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
-                                  : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
+                                  : meta.category === 'old_facebook_id'
+                                    ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                    : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
                               }`}
                             >
-                              {isId ? 'Facebook ID' : 'Facebook Page'}
+                              {meta.label}
                             </span>
                             <span>
-                              {isId ? 'ID' : 'PG'} #{pg.slotIndex} / {MAX_LINKS_PER_SECTION}
+                              {meta.slotPrefix} #{pg.slotIndex} / {MAX_LINKS_PER_SECTION}
                             </span>
                           </div>
                         </td>
@@ -1427,7 +1571,7 @@ export function AdminWorkTab({
                           <div className="text-[11px] text-slate-500">
                             {owner?.fullName || pg.userName} ({pg.userCode})
                           </div>
-                          {!isId && owner?.assignedPageName ? (
+                          {isPageCat && owner?.assignedPageName ? (
                             <div className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200">
                               Keyword: {owner.assignedPageName}
                             </div>
@@ -1446,7 +1590,11 @@ export function AdminWorkTab({
                         <td className="py-3 px-4 whitespace-nowrap">
                           <div className="flex flex-col items-start gap-1">
                             <LinkAmountStatus
-                              amount={getPerLinkAmount(settings, owner)}
+                              amount={getPerLinkAmount(
+                                settings,
+                                owner,
+                                pg.linkCategory || 'facebook_page',
+                              )}
                               status={pg.status}
                               compact
                             />

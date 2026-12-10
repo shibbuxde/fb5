@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  History,
   Link2,
   Play,
   Plus,
@@ -29,6 +30,7 @@ import {
   formatINR,
   formatTimestamp,
   getLinkApprovalBadge,
+  getLinkCategoryMeta,
   getPerLinkAmount,
   getShuffledIdNamesForUser,
   getSinglePlanConfig,
@@ -64,7 +66,7 @@ export function WorkPlansView() {
 
   const [enrolling, setEnrolling] = useState(false);
 
-  // Two sections only: Facebook Pages (with assigned keyword) & Facebook ID (no keyword), up to 300 boxes each
+  // Three sections: Facebook Pages, Facebook ID, and Old Facebook ID (up to 500 boxes each)
   const [activeSection, setActiveSection] = useState<FacebookLinkCategory>('facebook_page');
   const [slotInputs, setSlotInputs] = useState<Record<string, string>>({});
   const [slotErrors, setSlotErrors] = useState<Record<string, string>>({});
@@ -73,6 +75,7 @@ export function WorkPlansView() {
   const [sectionBoxCounts, setSectionBoxCounts] = useState<Record<FacebookLinkCategory, number>>({
     facebook_page: 10,
     facebook_id: 10,
+    old_facebook_id: 10,
   });
   const [copiedSlotNameKey, setCopiedSlotNameKey] = useState<string | null>(null);
 
@@ -135,8 +138,17 @@ export function WorkPlansView() {
     [planAllLinks],
   );
 
+  const oldIdSectionLinks = useMemo(
+    () => planAllLinks.filter((p) => p.linkCategory === 'old_facebook_id'),
+    [planAllLinks],
+  );
+
   const activeSectionLinks =
-    activeSection === 'facebook_id' ? idSectionLinks : pageSectionLinks;
+    activeSection === 'facebook_id'
+      ? idSectionLinks
+      : activeSection === 'old_facebook_id'
+        ? oldIdSectionLinks
+        : pageSectionLinks;
 
   const pageBySlot = useMemo(() => {
     const map = new Map<number, (typeof activeSectionLinks)[number]>();
@@ -177,7 +189,7 @@ export function WorkPlansView() {
   );
 
   const singlePlan = getSinglePlanConfig(settings);
-  const perLinkRate = getPerLinkAmount(settings, userProfile);
+  const perLinkRate = getPerLinkAmount(settings, userProfile, activeSection);
 
   const handlePlanSelect = async () => {
     if (singlePlan.price > 0) {
@@ -191,7 +203,7 @@ export function WorkPlansView() {
       pushToast(
         'success',
         'Work Plan Activated',
-        `Submit up to ${MAX_LINKS_PER_SECTION} Facebook Pages and ${MAX_LINKS_PER_SECTION} Facebook ID links below to start work.`,
+        `Submit up to ${MAX_LINKS_PER_SECTION} links each in Facebook Pages, Facebook ID, and Old Facebook ID below to start work.`,
       );
     } catch (err) {
       pushToast(
@@ -217,7 +229,7 @@ export function WorkPlansView() {
     const key = `${section}:${slotIndex}`;
     const raw = (slotInputs[key] || '').trim();
     if (!raw) return;
-    const sectionTitle = section === 'facebook_id' ? 'Facebook ID' : 'Facebook Page';
+    const sectionTitle = getLinkCategoryMeta(section).label;
 
     const localParsed = canonicalizeFacebookUrl(raw);
     if (!localParsed.valid) {
@@ -411,20 +423,20 @@ export function WorkPlansView() {
         <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
             <div>
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span className="font-semibold text-violet-700">Two-Section Link Submission</span>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="font-semibold text-violet-700">Three-Section Link Submission</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono">
                   Pages: {pageSectionLinks.length}/{MAX_LINKS_PER_SECTION} · IDs:{' '}
-                  {idSectionLinks.length}/{MAX_LINKS_PER_SECTION}
+                  {idSectionLinks.length}/{MAX_LINKS_PER_SECTION} · Old IDs:{' '}
+                  {oldIdSectionLinks.length}/{MAX_LINKS_PER_SECTION}
                 </span>
               </div>
               <h2 className="text-lg font-bold text-slate-900 mt-1">
-                Submit Links — Facebook Pages &amp; Facebook ID
+                Submit Links — Facebook Pages, Facebook ID &amp; Old Facebook ID
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Dono sections me {MAX_LINKS_PER_SECTION}-{MAX_LINKS_PER_SECTION} links tak boxes add karke submit karein. Assigned keyword
-                sirf Facebook Pages section me lagu hota hai.
+                Teeno sections me {MAX_LINKS_PER_SECTION}-{MAX_LINKS_PER_SECTION} links tak boxes add karke submit karein.
               </p>
             </div>
 
@@ -463,7 +475,7 @@ export function WorkPlansView() {
 
           {activePlan.paymentStatus === 'approved' ? (
             <>
-              {/* ONLY TWO SECTIONS SWITCHER */}
+              {/* THREE SECTIONS SWITCHER */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
                   <button
@@ -489,6 +501,18 @@ export function WorkPlansView() {
                   >
                     <UserCircle2 className="w-3.5 h-3.5" />
                     Facebook ID ({idSectionLinks.length}/{MAX_LINKS_PER_SECTION})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('old_facebook_id')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg transition-colors ${
+                      activeSection === 'old_facebook_id'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    Old Facebook ID ({oldIdSectionLinks.length}/{MAX_LINKS_PER_SECTION})
                   </button>
                 </div>
 
@@ -545,7 +569,7 @@ export function WorkPlansView() {
                     </button>
                   ) : null}
                 </div>
-              ) : (
+              ) : activeSection === 'facebook_id' ? (
                 <div className="rounded-xl bg-cyan-50 border border-cyan-200 px-4 py-3 text-xs text-cyan-950">
                   <span className="font-bold">
                     Facebook ID Section (Max {MAX_LINKS_PER_SECTION}):
@@ -553,6 +577,14 @@ export function WorkPlansView() {
                   {myShuffledIdNames.length > 0
                     ? `Aapke ${Math.min(myShuffledIdNames.length, MAX_LINKS_PER_SECTION)} ID boxes ke liye unique names assign ho chuke hain (random order, zero duplicate). Kisi bhi name par tap karke copy karein.`
                     : 'Yahan apne Facebook ID / Profile links submit karein. Admin jab ID Name Pool me names upload karenge to har box ke saath unique name dikhega.'}
+                </div>
+              ) : (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-950">
+                  <span className="font-bold">
+                    Old Facebook ID Section (Max {MAX_LINKS_PER_SECTION}):
+                  </span>{' '}
+                  Yahan apni purani (Old) Facebook ID / Profile links submit karein. Har unique
+                  approved link par aapka per-link payout credit hoga.
                 </div>
               )}
 
@@ -584,6 +616,7 @@ export function WorkPlansView() {
                     liveDupError ||
                     (liveCheck && !liveCheck.valid ? liveCheck.error || '' : '');
                   const isPageSection = activeSection === 'facebook_page';
+                  const isOldIdSection = activeSection === 'old_facebook_id';
 
                   const existingBadge = existing ? getLinkApprovalBadge(existing.status) : null;
 
@@ -622,7 +655,11 @@ export function WorkPlansView() {
                                 )}
                               </button>
                             );
-                          })() : (() => {
+                          })() : isOldIdSection ? (
+                            <div className="text-xs font-mono font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md min-w-20 text-center shrink-0 tabular-nums">
+                              Old ID #{slotNum}
+                            </div>
+                          ) : (() => {
                             const assignedIdName = myShuffledIdNames[slotNum - 1] || '';
                             const isCopied = copiedSlotNameKey === key;
                             if (!assignedIdName) {
@@ -713,7 +750,9 @@ export function WorkPlansView() {
                               placeholder={
                                 isPageSection
                                   ? 'https://www.facebook.com/your-page-name'
-                                  : 'https://www.facebook.com/profile.php?id=...'
+                                  : isOldIdSection
+                                    ? 'https://www.facebook.com/profile.php?id=... (Old ID)'
+                                    : 'https://www.facebook.com/profile.php?id=...'
                               }
                               className={`flex-1 px-3 py-2 text-xs font-mono border rounded-lg focus:outline-none focus:ring-2 ${
                                 (liveCheck && !liveCheck.valid) || Boolean(slotErr)
@@ -736,7 +775,9 @@ export function WorkPlansView() {
                                 className={`px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                                   isPageSection
                                     ? 'bg-violet-700 hover:bg-violet-800'
-                                    : 'bg-cyan-700 hover:bg-cyan-800'
+                                    : isOldIdSection
+                                      ? 'bg-amber-600 hover:bg-amber-700'
+                                      : 'bg-cyan-700 hover:bg-cyan-800'
                                 }`}
                               >
                                 {submittingSlotKey === key ? 'Checking...' : 'Submit Link'}
@@ -970,7 +1011,6 @@ export function WorkPlansView() {
 
 export function MyActivePagesView() {
   const { userProfile, myPages, settings, setUserView } = useApp();
-  const perLinkRate = getPerLinkAmount(settings, userProfile);
   const paymentRequired = isPlanPaymentRequired(settings);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | FacebookPageStatus>('ALL');
@@ -995,6 +1035,7 @@ export function MyActivePagesView() {
 
   const pagesCount = myPages.filter((p) => (p.linkCategory || 'facebook_page') === 'facebook_page').length;
   const idsCount = myPages.filter((p) => p.linkCategory === 'facebook_id').length;
+  const oldIdsCount = myPages.filter((p) => p.linkCategory === 'old_facebook_id').length;
 
   return (
     <div className="space-y-6">
@@ -1004,7 +1045,7 @@ export function MyActivePagesView() {
             My Submitted Pages &amp; IDs
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Individual status tracking across your Facebook Pages and Facebook ID submissions.
+            Individual status tracking across your Facebook Pages, Facebook ID, and Old Facebook ID submissions.
           </p>
         </div>
         <button
@@ -1023,6 +1064,7 @@ export function MyActivePagesView() {
             { id: 'ALL' as const, label: `All Links (${myPages.length})` },
             { id: 'facebook_page' as const, label: `Facebook Pages (${pagesCount}/${MAX_LINKS_PER_SECTION})` },
             { id: 'facebook_id' as const, label: `Facebook ID (${idsCount}/${MAX_LINKS_PER_SECTION})` },
+            { id: 'old_facebook_id' as const, label: `Old Facebook ID (${oldIdsCount}/${MAX_LINKS_PER_SECTION})` },
           ] as const
         ).map((c) => (
           <button
@@ -1113,21 +1155,23 @@ export function MyActivePagesView() {
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filtered.map((p) => {
-                  const isId = p.linkCategory === 'facebook_id';
+                  const meta = getLinkCategoryMeta(p.linkCategory);
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono font-semibold text-slate-700">
-                        {isId ? 'ID' : 'PG'} #{String(p.slotIndex).padStart(3, '0')}
+                        {meta.slotPrefix} #{String(p.slotIndex).padStart(3, '0')}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span
                           className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${
-                            isId
+                            meta.category === 'facebook_id'
                               ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
-                              : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
+                              : meta.category === 'old_facebook_id'
+                                ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
                           }`}
                         >
-                          {isId ? 'Facebook ID' : 'Facebook Page'}
+                          {meta.label}
                         </span>
                       </td>
                       <td className="py-3 px-4 max-w-xs">
@@ -1146,7 +1190,15 @@ export function MyActivePagesView() {
                         ) : null}
                       </td>
                       <td className="py-3 px-4">
-                        <LinkAmountStatus amount={perLinkRate} status={p.status} compact />
+                        <LinkAmountStatus
+                          amount={getPerLinkAmount(
+                            settings,
+                            userProfile,
+                            p.linkCategory || 'facebook_page',
+                          )}
+                          status={p.status}
+                          compact
+                        />
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
                         {p.totalApprovedTasks || 0}

@@ -47,9 +47,11 @@ import {
   assignRandomNameFromPool,
 } from '../../lib/firestoreService';
 import {
+  calculateLinksTotalAmount,
   formatINR,
   formatTimestamp,
   getAffiliateCommissionPercent,
+  getLinkCategoryMeta,
   getPerApprovedPageCommission,
   getPerLinkAmount,
   hasCustomPerLinkAmount,
@@ -1332,9 +1334,25 @@ export function AdminUserReferralInspector({
                         Facebook Page Links ({filteredUserPages.length} / {userPages.length})
                       </h3>
                       <p className="text-[11px] text-slate-600 mt-0.5">
-                        Approved: {approvedCount} ({formatINR(round2(approvedCount * perLinkRate))})
-                        · Pending: {pendingCount} ({formatINR(round2(pendingCount * perLinkRate))})
-                        · Rejected: {rejectedCount}
+                        Approved: {approvedCount} (
+                        {formatINR(
+                          calculateLinksTotalAmount(
+                            userPages.filter(
+                              (p) => p.status === 'Work Active' || p.status === 'Approved',
+                            ),
+                            settings,
+                            selectedUser,
+                          ),
+                        )}
+                        ) · Pending: {pendingCount} (
+                        {formatINR(
+                          calculateLinksTotalAmount(
+                            userPages.filter((p) => p.status === 'Pending Approval'),
+                            settings,
+                            selectedUser,
+                          ),
+                        )}
+                        ) · Rejected: {rejectedCount}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1409,27 +1427,47 @@ export function AdminUserReferralInspector({
                         No Facebook Page links in this filter.
                       </div>
                     ) : (
-                      filteredUserPages.map((pg) => (
+                      filteredUserPages.map((pg) => {
+                        const meta = getLinkCategoryMeta(pg.linkCategory);
+                        const pgRate = getPerLinkAmount(
+                          settings,
+                          selectedUser,
+                          pg.linkCategory || 'facebook_page',
+                        );
+                        return (
                         <div
                           key={pg.id}
                           className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs hover:bg-violet-50/35"
                         >
                           <div className="min-w-0 flex items-center gap-2.5">
                             <span className="font-mono font-extrabold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md shrink-0">
-                              #{String(pg.slotIndex).padStart(3, '0')}
+                              {meta.slotPrefix} #{String(pg.slotIndex).padStart(3, '0')}
                             </span>
                             <div className="min-w-0">
-                              <a
-                                href={pg.rawUrl.startsWith('http') ? pg.rawUrl : `https://${pg.rawUrl}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-mono font-semibold text-slate-900 hover:text-blue-700 hover:underline inline-flex items-center gap-1 max-w-full"
-                              >
-                                <span className="truncate">{pg.normalizedUrl}</span>
-                                <ExternalLink className="w-3 h-3 shrink-0 text-slate-400" />
-                              </a>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${
+                                    meta.category === 'facebook_id'
+                                      ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                      : meta.category === 'old_facebook_id'
+                                        ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                        : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200'
+                                  }`}
+                                >
+                                  {meta.shortLabel}
+                                </span>
+                                <a
+                                  href={pg.rawUrl.startsWith('http') ? pg.rawUrl : `https://${pg.rawUrl}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-mono font-semibold text-slate-900 hover:text-blue-700 hover:underline inline-flex items-center gap-1 max-w-full"
+                                >
+                                  <span className="truncate">{pg.normalizedUrl}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0 text-slate-400" />
+                                </a>
+                              </div>
                               <div className="text-[10px] text-slate-500">
-                                {formatTimestamp(pg.createdAt)} · Plan {pg.planPages}P
+                                {formatTimestamp(pg.createdAt)} · {meta.label}
                               </div>
                               {pg.rejectionReason ? (
                                 <div className="mt-1 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2 py-1">
@@ -1440,7 +1478,7 @@ export function AdminUserReferralInspector({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <LinkAmountStatus amount={perLinkRate} status={pg.status} compact />
+                            <LinkAmountStatus amount={pgRate} status={pg.status} compact />
                             {pg.status !== 'Work Active' && pg.status !== 'Approved' ? (
                               <button
                                 type="button"
@@ -1489,7 +1527,8 @@ export function AdminUserReferralInspector({
                             ) : null}
                           </div>
                         </div>
-                      ))
+                        );
+                      })
                     )}
                   </div>
                 </div>

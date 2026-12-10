@@ -100,6 +100,8 @@ export interface AdminSettings {
   plan100WeeklyCommission: number;
   plan150WeeklyCommission: number;
   perLinkAmount: number;
+  perLinkAmountId?: number;
+  perLinkAmountOldId?: number;
   affiliateCommissionPercent?: number;
   minWithdrawalLimit: number;
   weeklyPayoutDay: string;
@@ -193,7 +195,7 @@ export interface PlanPurchase {
   updatedAt?: Timestamp | null;
 }
 
-export type FacebookLinkCategory = 'facebook_page' | 'facebook_id';
+export type FacebookLinkCategory = 'facebook_page' | 'facebook_id' | 'old_facebook_id';
 
 export interface FacebookPageLink {
   id: string;

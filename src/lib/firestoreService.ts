@@ -33,6 +33,7 @@ import {
   generateShortCode,
   getAffiliateCommissionPercent,
   getCurrentWeekKey,
+  getLinkCategoryMeta,
   getPerApprovedPageCommission,
   getPerLinkAmount,
   getTodayDateKey,
@@ -44,6 +45,7 @@ import {
   sanitizeAdminSettings,
   sanitizePlanCardConfig,
   sanitizeTelegramCardsConfig,
+  TOTAL_LINK_SECTIONS,
   validateFacebookProofUrl,
 } from './utils';
 import type {
@@ -806,7 +808,7 @@ export async function submitFacebookPageLinkAtomic(
 ): Promise<
   { success: true; pageId: string } | { success: false; error: string; isDuplicate?: boolean }
 > {
-  const sectionLabel = linkCategory === 'facebook_id' ? 'Facebook ID' : 'Facebook Page';
+  const sectionLabel = getLinkCategoryMeta(linkCategory).label;
 
   if (slotIndex < 1 || slotIndex > MAX_LINKS_PER_SECTION) {
     return {
@@ -845,7 +847,7 @@ export async function submitFacebookPageLinkAtomic(
           throw new Error('Work plan record not found.');
         }
         planData = planSnap.data() as PlanPurchase;
-        if (planData.submittedPagesCount >= MAX_LINKS_PER_SECTION * 2) {
+        if (planData.submittedPagesCount >= MAX_LINKS_PER_SECTION * TOTAL_LINK_SECTIONS) {
           throw new Error(`Maximum ${MAX_LINKS_PER_SECTION} links per section reached.`);
         }
       }
@@ -984,9 +986,10 @@ export async function adminUpdateFacebookPageStatus(
         const liveSettings: AdminSettings = settingsSnap.exists()
           ? { ...DEFAULT_ADMIN_SETTINGS, ...(settingsSnap.data() as Partial<AdminSettings>) }
           : DEFAULT_ADMIN_SETTINGS;
-        perLinkAmt = getPerLinkAmount(liveSettings, ownerData);
+        const pageCategory = page.linkCategory || 'facebook_page';
+        perLinkAmt = getPerLinkAmount(liveSettings, ownerData, pageCategory);
         commPct = getAffiliateCommissionPercent(liveSettings);
-        commAmount = getPerApprovedPageCommission(liveSettings, ownerData);
+        commAmount = getPerApprovedPageCommission(liveSettings, ownerData, pageCategory);
 
         if (commAmount > 0) {
           const [refWalletSnap, refLinkSnap, referrerUserSnap] = await Promise.all([
@@ -1211,18 +1214,16 @@ export async function adminBulkApproveUserLinks(
     const liveSettings: AdminSettings = settingsSnap.exists()
       ? { ...DEFAULT_ADMIN_SETTINGS, ...(settingsSnap.data() as Partial<AdminSettings>) }
       : DEFAULT_ADMIN_SETTINGS;
-    const perLinkAmt = getPerLinkAmount(liveSettings, ownerData);
     const commPct = getAffiliateCommissionPercent(liveSettings);
-    const commAmount = getPerApprovedPageCommission(liveSettings, ownerData);
 
     // Determine which pages are eligible for affiliate commission (deduplicated against weekly_commissions)
-    const commEligiblePageIds = new Set<string>();
+    const commEligiblePageAmounts = new Map<string, number>();
     let refWallet: UserWallet | null = null;
     let refLinkExists = false;
     let refLinkPrev: Record<string, unknown> = {};
     let referrerCode = 'REF000';
 
-    if (referrerUid && commAmount > 0) {
+    if (referrerUid && commPct > 0) {
       const candidatePages = pagesToApprove.filter((p) => !p.commissionCredited);
       const CHECK_CHUNK = 25;
       for (let i = 0; i < candidatePages.length; i += CHECK_CHUNK) {
@@ -1232,12 +1233,20 @@ export async function adminBulkApproveUserLinks(
         );
         snaps.forEach((snap, idx) => {
           if (!snap.exists()) {
-            commEligiblePageIds.add(slice[idx].id);
+            const pg = slice[idx];
+            const pgComm = getPerApprovedPageCommission(
+              liveSettings,
+              ownerData,
+              pg.linkCategory || 'facebook_page',
+            );
+            if (pgComm > 0) {
+              commEligiblePageAmounts.set(pg.id, pgComm);
+            }
           }
         });
       }
 
-      if (commEligiblePageIds.size > 0) {
+      if (commEligiblePageAmounts.size > 0) {
         const [refWalletSnap, refLinkSnap, referrerUserSnap] = await Promise.all([
           getDoc(doc(db, 'wallets', referrerUid)),
           getDoc(doc(db, 'affiliate_referrals', `${referrerUid}_${targetUser.uid}`)),
@@ -1278,7 +1287,8 @@ export async function adminBulkApproveUserLinks(
       const batch = writeBatch(db);
 
       for (const pg of chunk) {
-        const creditThisPage = commEligiblePageIds.has(pg.id);
+        const pgCommAmount = commEligiblePageAmounts.get(pg.id) || 0;
+        const creditThisPage = pgCommAmount > 0;
         const safePgPlanPages = pg.planPages === 100 || pg.planPages === 150 ? pg.planPages : 50;
         const pageUpdatePayload: Record<string, unknown> = {
           status: 'Work Active' as FacebookPageStatus,
@@ -1313,7 +1323,7 @@ export async function adminBulkApproveUserLinks(
             planPages: safePgPlanPages,
             verifiedActivePages: 1,
             weeklyCommissionRate: commPct,
-            amount: commAmount,
+            amount: pgCommAmount,
             status: 'credited',
             createdAt: serverTimestamp(),
           });
@@ -1324,8 +1334,12 @@ export async function adminBulkApproveUserLinks(
     }
 
     // Final summary batch: user notification, aggregated affiliate wallet credit, admin log
-    const newlyCreditedCount = commEligiblePageIds.size;
-    const totalCommissionCredited = round2(newlyCreditedCount * commAmount);
+    const newlyCreditedCount = commEligiblePageAmounts.size;
+    let totalCommissionSum = 0;
+    commEligiblePageAmounts.forEach((amt) => {
+      totalCommissionSum += amt;
+    });
+    const totalCommissionCredited = round2(totalCommissionSum);
     const summaryBatch = writeBatch(db);
 
     summaryBatch.set(doc(db, 'notifications', generateDocId('ntf')), {
@@ -1366,7 +1380,7 @@ export async function adminBulkApproveUserLinks(
         type: 'Affiliate Commission' as WalletTransactionType,
         direction: 'credit',
         amount: totalCommissionCredited,
-        description: `Affiliate commission (${commPct}% of ₹${perLinkAmt.toFixed(2)} × ${newlyCreditedCount} approved links) for ${ownerDisplayName}`.slice(0, 400),
+        description: `Affiliate commission (${commPct}% across ${newlyCreditedCount} approved links) for ${ownerDisplayName}`.slice(0, 400),
         referenceId: targetUser.uid,
         status: 'Completed',
         createdAt: serverTimestamp(),
@@ -2528,7 +2542,7 @@ export async function adminSaveSettings(admin: UserProfile, nextSettings: AdminS
       'Updated Platform Settings',
       'admin_settings',
       'global',
-      `Plan Fee ₹${clean.plan50Price} | Per-Link ₹${clean.perLinkAmount} | Affiliate ${clean.affiliateCommissionPercent}% | TG Work: ${clean.workMaterialTelegram ? '@' + clean.workMaterialTelegram : '-'} | TG Support: ${clean.customerSupportTelegram ? '@' + clean.customerSupportTelegram : '-'}`,
+      `Plan Fee ₹${clean.plan50Price} | Per-Link Pages ₹${clean.perLinkAmount} / ID ₹${clean.perLinkAmountId} / Old ID ₹${clean.perLinkAmountOldId} | Affiliate ${clean.affiliateCommissionPercent}% | TG Work: ${clean.workMaterialTelegram ? '@' + clean.workMaterialTelegram : '-'} | TG Support: ${clean.customerSupportTelegram ? '@' + clean.customerSupportTelegram : '-'}`,
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'admin_settings/global');

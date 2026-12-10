@@ -1,7 +1,16 @@
 import React, { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { formatINR, formatTimestamp, getPerLinkAmount, isPlanPaymentRequired, round2 } from '../../lib/utils';
+import {
+  formatINR,
+  formatTimestamp,
+  getLinkCategoryMeta,
+  getPerLinkAmount,
+  isPlanPaymentRequired,
+  MAX_LINKS_PER_SECTION,
+  round2,
+} from '../../lib/utils';
+import type { FacebookLinkCategory } from '../../types';
 import { EmptyState, MetricCell } from '../CommonUI';
 
 export function EarningsSalaryPayoutView({
@@ -13,15 +22,19 @@ export function EarningsSalaryPayoutView({
     useApp();
 
   const [calcLinks, setCalcLinks] = useState(100);
+  const [calcCategory, setCalcCategory] = useState<FacebookLinkCategory>('facebook_page');
 
   if (!userProfile) return null;
 
   const approvedLinksCount = myPages.filter(
     (p) => p.status === 'Work Active' || p.status === 'Approved',
   ).length;
-  const perLinkRate = getPerLinkAmount(settings, userProfile);
+  const pagesRate = getPerLinkAmount(settings, userProfile, 'facebook_page');
+  const idRate = getPerLinkAmount(settings, userProfile, 'facebook_id');
+  const oldIdRate = getPerLinkAmount(settings, userProfile, 'old_facebook_id');
+  const calcRate = getPerLinkAmount(settings, userProfile, calcCategory);
   const paymentRequired = isPlanPaymentRequired(settings);
-  const estimatedEarnings = round2(calcLinks * perLinkRate);
+  const estimatedEarnings = round2(calcLinks * calcRate);
 
   return (
     <div className="space-y-8">
@@ -79,19 +92,37 @@ export function EarningsSalaryPayoutView({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-y border-slate-200 font-semibold text-slate-600">
-                  <th className="py-2.5 px-3">{paymentRequired ? 'Work Plan' : 'Submission Mode'}</th>
-                  <th className="py-2.5 px-3 text-right">Link Limit</th>
+                  <th className="py-2.5 px-3">Link Section</th>
+                  <th className="py-2.5 px-3 text-right">Max Links</th>
                   <th className="py-2.5 px-3 text-right">Per-Link Rate</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 <tr>
-                  <td className="py-3 px-3 font-semibold text-slate-900">
-                    {paymentRequired ? 'Unlimited Links Work Plan' : 'Direct Link Submissions'}
+                  <td className="py-3 px-3 font-semibold text-fuchsia-900">Facebook Pages</td>
+                  <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700">
+                    {MAX_LINKS_PER_SECTION}
                   </td>
-                  <td className="py-3 px-3 text-right font-semibold text-fuchsia-700">Unlimited</td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
-                    {formatINR(perLinkRate)} / Link
+                    {formatINR(pagesRate)} / Link
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-3 font-semibold text-cyan-900">Facebook ID</td>
+                  <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700">
+                    {MAX_LINKS_PER_SECTION}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                    {formatINR(idRate)} / Link
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-3 font-semibold text-amber-900">Old Facebook ID</td>
+                  <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700">
+                    {MAX_LINKS_PER_SECTION}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                    {formatINR(oldIdRate)} / Link
                   </td>
                 </tr>
               </tbody>
@@ -108,9 +139,33 @@ export function EarningsSalaryPayoutView({
 
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 className="text-base font-bold text-slate-900">Per-Link Earnings Calculator</h2>
+          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg">
+            {(
+              [
+                { id: 'facebook_page' as const, label: 'Pages' },
+                { id: 'facebook_id' as const, label: 'FB ID' },
+                { id: 'old_facebook_id' as const, label: 'Old ID' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setCalcCategory(opt.id)}
+                className={`py-1.5 text-xs font-bold rounded-md transition-colors ${
+                  calcCategory === opt.id
+                    ? 'bg-violet-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <div>
             <div className="flex items-center justify-between text-xs mb-1.5">
-              <span className="text-slate-600">Approved Links</span>
+              <span className="text-slate-600">
+                Approved {getLinkCategoryMeta(calcCategory).pluralLabel}
+              </span>
               <input
                 type="number"
                 min={0}
@@ -136,7 +191,8 @@ export function EarningsSalaryPayoutView({
               {formatINR(estimatedEarnings)}
             </div>
             <div className="text-[11px] font-mono text-slate-500 mt-1">
-              {calcLinks} links × {formatINR(perLinkRate)} / link
+              {calcLinks} {getLinkCategoryMeta(calcCategory).pluralLabel} × {formatINR(calcRate)} /
+              link
             </div>
           </div>
         </div>

@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  History,
   Infinity as InfinityIcon,
   Link2,
   Play,
@@ -32,6 +33,7 @@ import {
   DUPLICATE_FB_ERROR_MESSAGE,
   formatINR,
   getLinkApprovalBadge,
+  getLinkCategoryMeta,
   getPerLinkAmount,
   getShuffledIdNamesForUser,
   getSinglePlanConfig,
@@ -58,7 +60,7 @@ export function UserDashboardView() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [enrollingPlan, setEnrollingPlan] = useState(false);
 
-  // ONLY two sections: Facebook Pages (with assigned keyword) & Facebook ID (no keyword), up to 300 boxes each
+  // Three sections: Facebook Pages, Facebook ID, and Old Facebook ID (up to 500 boxes each)
   const [activeSection, setActiveSection] = useState<FacebookLinkCategory>('facebook_page');
   const [slotInputs, setSlotInputs] = useState<Record<string, string>>({});
   const [slotErrors, setSlotErrors] = useState<Record<string, string>>({});
@@ -66,6 +68,7 @@ export function UserDashboardView() {
   const [sectionBoxCounts, setSectionBoxCounts] = useState<Record<FacebookLinkCategory, number>>({
     facebook_page: 10,
     facebook_id: 10,
+    old_facebook_id: 10,
   });
 
   const [globalDuplicateBanner, setGlobalDuplicateBanner] = useState('');
@@ -92,7 +95,12 @@ export function UserDashboardView() {
     }, 1500);
   };
 
-  const perLinkRate = getPerLinkAmount(settings, userProfile);
+  const pagesPerLinkRate = getPerLinkAmount(settings, userProfile, 'facebook_page');
+  const idPerLinkRate = getPerLinkAmount(settings, userProfile, 'facebook_id');
+  const oldIdPerLinkRate = getPerLinkAmount(settings, userProfile, 'old_facebook_id');
+  const perLinkRate = getPerLinkAmount(settings, userProfile, activeSection);
+  const hasDifferentCategoryRates =
+    pagesPerLinkRate !== idPerLinkRate || pagesPerLinkRate !== oldIdPerLinkRate;
   const isCustomRate = hasCustomPerLinkAmount(userProfile);
   const singlePlan = getSinglePlanConfig(settings);
   const paymentRequired = isPlanPaymentRequired(settings);
@@ -141,8 +149,17 @@ export function UserDashboardView() {
     [planAllLinks],
   );
 
+  const oldIdSectionLinks = useMemo(
+    () => planAllLinks.filter((p) => p.linkCategory === 'old_facebook_id'),
+    [planAllLinks],
+  );
+
   const activeSectionLinks =
-    activeSection === 'facebook_id' ? idSectionLinks : pageSectionLinks;
+    activeSection === 'facebook_id'
+      ? idSectionLinks
+      : activeSection === 'old_facebook_id'
+        ? oldIdSectionLinks
+        : pageSectionLinks;
 
   const pageBySlot = useMemo(() => {
     const map = new Map<number, (typeof activeSectionLinks)[number]>();
@@ -270,14 +287,14 @@ export function UserDashboardView() {
     });
   };
 
-  // Submit a specific numbered Link Box slot in either Facebook Pages or Facebook ID section
+  // Submit a specific numbered Link Box slot in Facebook Pages, Facebook ID, or Old Facebook ID section
   const handleSlotBoxSubmit = async (section: FacebookLinkCategory, slotNum: number) => {
     if (paymentRequired && !activePlan) return;
     const key = `${section}:${slotNum}`;
     const raw = (slotInputs[key] || '').trim();
     if (!raw) return;
 
-    const sectionTitle = section === 'facebook_id' ? 'Facebook ID' : 'Facebook Page';
+    const sectionTitle = getLinkCategoryMeta(section).label;
 
     const localParsed = canonicalizeFacebookUrl(raw);
     if (!localParsed.valid) {
@@ -528,10 +545,17 @@ export function UserDashboardView() {
                 ) : null}
               </div>
               <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-blue-700 mt-1">
-                {formatINR(perLinkRate)}
+                {formatINR(pagesPerLinkRate)}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                {singlePlan.card.perLinkCardNote}
+                {hasDifferentCategoryRates && !isCustomRate ? (
+                  <span className="font-mono font-semibold text-indigo-700">
+                    Pages {formatINR(pagesPerLinkRate)} · ID {formatINR(idPerLinkRate)} · Old ID{' '}
+                    {formatINR(oldIdPerLinkRate)}
+                  </span>
+                ) : (
+                  singlePlan.card.perLinkCardNote
+                )}
               </div>
             </div>
 
@@ -599,21 +623,21 @@ export function UserDashboardView() {
               <div>
                 <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-600">
                   <Link2 className="w-4 h-4" />
-                  <span>Facebook Pages &amp; Facebook ID Submission</span>
+                  <span>Facebook Pages, Facebook ID &amp; Old Facebook ID Submission</span>
                 </div>
                 <h2 className="text-lg font-extrabold tracking-tight text-slate-900 mt-0.5">
-                  Submit Links — Facebook Pages &amp; Facebook ID
+                  Submit Links — Pages, IDs &amp; Old Facebook IDs
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Dono sections me {MAX_LINKS_PER_SECTION}-{MAX_LINKS_PER_SECTION} links tak boxes add karke submit kar sakte hain. Assigned
-                  keyword sirf Facebook Pages section ke liye hai.
+                  Teeno sections me {MAX_LINKS_PER_SECTION}-{MAX_LINKS_PER_SECTION} links tak boxes add karke submit kar sakte hain.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 shrink-0">
                 <div className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-indigo-200/80 text-xs font-bold text-indigo-800 font-mono tabular-nums">
                   Pages: {pageSectionLinks.length}/{MAX_LINKS_PER_SECTION} · IDs:{' '}
-                  {idSectionLinks.length}/{MAX_LINKS_PER_SECTION}
+                  {idSectionLinks.length}/{MAX_LINKS_PER_SECTION} · Old IDs:{' '}
+                  {oldIdSectionLinks.length}/{MAX_LINKS_PER_SECTION}
                 </div>
                 {paymentRequired && activePlan && !activePlan.workStarted && planAllLinks.length >= 1 ? (
                   <motion.button
@@ -632,15 +656,15 @@ export function UserDashboardView() {
             </div>
 
             <div className="space-y-5">
-              {/* ONLY TWO SECTIONS SWITCHER: FACEBOOK PAGES (WITH KEYWORD) & FACEBOOK ID (NO KEYWORD) */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 p-1.5 bg-indigo-50/90 border border-indigo-100 rounded-2xl w-full sm:w-auto">
+              {/* THREE SECTIONS SWITCHER: FACEBOOK PAGES, FACEBOOK ID & OLD FACEBOOK ID */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="grid grid-cols-3 sm:inline-flex items-center gap-1.5 p-1.5 bg-indigo-50/90 border border-indigo-100 rounded-2xl w-full sm:w-auto">
                   {(
                     [
                       {
                         id: 'facebook_page' as const,
                         label: 'Facebook Pages',
-                        shortLabel: 'FB Pages',
+                        shortLabel: 'Pages',
                         count: pageSectionLinks.length,
                         icon: FileText,
                       },
@@ -651,6 +675,13 @@ export function UserDashboardView() {
                         count: idSectionLinks.length,
                         icon: UserCircle2,
                       },
+                      {
+                        id: 'old_facebook_id' as const,
+                        label: 'Old Facebook ID',
+                        shortLabel: 'Old IDs',
+                        count: oldIdSectionLinks.length,
+                        icon: History,
+                      },
                     ] as const
                   ).map((sec) => {
                     const active = activeSection === sec.id;
@@ -660,7 +691,7 @@ export function UserDashboardView() {
                         key={sec.id}
                         type="button"
                         onClick={() => setActiveSection(sec.id)}
-                        className={`relative min-h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap ${
+                        className={`relative min-h-[42px] inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-2 sm:px-3.5 py-2 text-[11px] sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap ${
                           active ? 'text-white' : 'text-indigo-800 hover:text-indigo-950'
                         }`}
                       >
@@ -671,13 +702,17 @@ export function UserDashboardView() {
                             className={`absolute inset-0 rounded-xl shadow-sm ${
                               sec.id === 'facebook_page'
                                 ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-fuchsia-600'
-                                : 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600'
+                                : sec.id === 'facebook_id'
+                                  ? 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600'
+                                  : 'bg-gradient-to-r from-amber-500 via-orange-600 to-rose-500'
                             }`}
                           />
                         ) : null}
-                        <Icon className="w-4 h-4 relative z-10 shrink-0" />
-                        <span className="relative z-10 hidden sm:inline">{sec.label}</span>
-                        <span className="relative z-10 sm:hidden">{sec.shortLabel}</span>
+                        <span className="relative z-10 inline-flex items-center gap-1 sm:gap-1.5">
+                          <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                          <span className="hidden sm:inline">{sec.label}</span>
+                          <span className="sm:hidden">{sec.shortLabel}</span>
+                        </span>
                         <span
                           className={`relative z-10 font-mono text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${
                             active
@@ -724,7 +759,7 @@ export function UserDashboardView() {
                 </div>
               </div>
 
-              {/* ASSIGNED KEYWORD BANNER — STRICTLY FOR FACEBOOK PAGES SECTION ONLY */}
+              {/* SECTION INFO BANNER */}
               {activeSection === 'facebook_page' ? (
                 <div className="rounded-2xl bg-gradient-to-r from-violet-50 via-fuchsia-50 to-pink-50 border border-fuchsia-200/80 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -760,7 +795,7 @@ export function UserDashboardView() {
                     </motion.button>
                   ) : null}
                 </div>
-              ) : (
+              ) : activeSection === 'facebook_id' ? (
                 <div className="rounded-2xl bg-gradient-to-r from-cyan-50 via-blue-50 to-indigo-50 border border-cyan-200/80 px-4 py-3 flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-600 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
                     <UserCircle2 className="w-4 h-4" />
@@ -776,6 +811,21 @@ export function UserDashboardView() {
                     </div>
                   </div>
                 </div>
+              ) : (
+                <div className="rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border border-amber-200/80 px-4 py-3 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <History className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-amber-950">
+                      Old Facebook ID Submission Section (Up to {MAX_LINKS_PER_SECTION} Old IDs)
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Yahan apni purani (Old) Facebook ID / Profile links submit karein. Har unique
+                      approved link par aapka per-link payout credit hoga.
+                    </div>
+                  </div>
+                </div>
               )}
 
               {/* Colorful 3-Card Rate / Pending / Approved Summary for Active Section */}
@@ -784,7 +834,9 @@ export function UserDashboardView() {
                   whileHover={{ y: -2 }}
                   className="px-4 py-3.5 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200/80 flex items-center justify-between shadow-2xs"
                 >
-                  <span className="text-xs font-semibold text-blue-700">Per Link Rate</span>
+                  <span className="text-xs font-semibold text-blue-700">
+                    Per Link Rate ({getLinkCategoryMeta(activeSection).label})
+                  </span>
                   <span className="text-sm font-extrabold font-mono tabular-nums text-blue-900">
                     {formatINR(perLinkRate)} / Link
                   </span>
@@ -848,6 +900,7 @@ export function UserDashboardView() {
                     liveDupError ||
                     (liveCheck && !liveCheck.valid ? liveCheck.error || '' : '');
                   const isPageSection = activeSection === 'facebook_page';
+                  const isOldIdSection = activeSection === 'old_facebook_id';
 
                   const existingBadge = existing ? getLinkApprovalBadge(existing.status) : null;
 
@@ -861,7 +914,9 @@ export function UserDashboardView() {
                             : 'border-emerald-200/90 bg-gradient-to-r from-emerald-50/40 via-white to-blue-50/40 hover:border-emerald-300'
                           : isPageSection
                             ? 'border-indigo-100 bg-white hover:border-indigo-300 hover:shadow-sm'
-                            : 'border-cyan-100 bg-white hover:border-cyan-300 hover:shadow-sm'
+                            : isOldIdSection
+                              ? 'border-amber-100 bg-white hover:border-amber-300 hover:shadow-sm'
+                              : 'border-cyan-100 bg-white hover:border-cyan-300 hover:shadow-sm'
                       }`}
                     >
                       <div className="flex flex-col md:flex-row md:items-center gap-2.5">
@@ -890,7 +945,11 @@ export function UserDashboardView() {
                                 )}
                               </button>
                             );
-                          })() : (() => {
+                          })() : isOldIdSection ? (
+                            <span className="text-xs font-mono font-extrabold px-2.5 py-1 rounded-md text-amber-800 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/90 min-w-20 text-center shrink-0 tabular-nums">
+                              Old ID #{slotNum}
+                            </span>
+                          ) : (() => {
                             const assignedIdName = myShuffledIdNames[slotNum - 1] || '';
                             const isCopied = copiedSlotNameKey === key;
                             if (!assignedIdName) {
@@ -982,14 +1041,18 @@ export function UserDashboardView() {
                               placeholder={
                                 isPageSection
                                   ? 'Paste Facebook Page link (facebook.com/yourpage)'
-                                  : 'Paste Facebook ID link (facebook.com/profile.php?id=...)'
+                                  : isOldIdSection
+                                    ? 'Paste Old Facebook ID link (facebook.com/profile.php?id=...)'
+                                    : 'Paste Facebook ID link (facebook.com/profile.php?id=...)'
                               }
                               className={`flex-1 min-w-0 min-h-[42px] px-3 py-2.5 sm:py-2 text-xs font-mono border rounded-xl focus:outline-none focus:ring-2 transition-colors ${
                                 (liveCheck && !liveCheck.valid) || Boolean(slotErr)
                                   ? 'bg-rose-50/50 border-rose-400 focus:bg-white focus:ring-rose-500/20'
                                   : isPageSection
                                     ? 'bg-indigo-50/35 focus:bg-white border-indigo-200/90 focus:border-indigo-500 focus:ring-indigo-500/20'
-                                    : 'bg-indigo-50/35 focus:bg-white border-cyan-200/90 focus:border-cyan-500 focus:ring-cyan-500/20'
+                                    : isOldIdSection
+                                      ? 'bg-amber-50/35 focus:bg-white border-amber-200/90 focus:border-amber-500 focus:ring-amber-500/20'
+                                      : 'bg-indigo-50/35 focus:bg-white border-cyan-200/90 focus:border-cyan-500 focus:ring-cyan-500/20'
                               }`}
                             />
                             <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
@@ -1009,7 +1072,9 @@ export function UserDashboardView() {
                                 className={`flex-1 sm:flex-initial min-h-[42px] sm:min-h-[36px] px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-45 rounded-xl shadow-xs whitespace-nowrap transition-all ${
                                   isPageSection
                                     ? 'bg-gradient-to-r from-blue-600 to-indigo-600'
-                                    : 'bg-gradient-to-r from-cyan-600 to-blue-600'
+                                    : isOldIdSection
+                                      ? 'bg-gradient-to-r from-amber-500 to-orange-600'
+                                      : 'bg-gradient-to-r from-cyan-600 to-blue-600'
                                 }`}
                               >
                                 {submittingSlotKey === key ? 'Checking...' : 'Submit'}
@@ -1072,7 +1137,7 @@ export function UserDashboardView() {
                   ) : (
                     <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3.5 py-2 rounded-xl">
                       All {MAX_LINKS_PER_SECTION} boxes added for{' '}
-                      {activeSection === 'facebook_page' ? 'Facebook Pages' : 'Facebook ID'}
+                      {getLinkCategoryMeta(activeSection).pluralLabel}
                     </span>
                   )}
                 </div>

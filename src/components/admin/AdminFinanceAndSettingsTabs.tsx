@@ -109,13 +109,23 @@ export function AdminSalaryAffiliateTab({
   const [affiliatePctInput, setAffiliatePctInput] = useState(
     String(getAffiliateCommissionPercent(settings)),
   );
-  const [perLinkRateInput, setPerLinkRateInput] = useState(String(getPerLinkAmount(settings)));
+  const [perLinkRateInput, setPerLinkRateInput] = useState(
+    String(getPerLinkAmount(settings, null, 'facebook_page')),
+  );
+  const [perLinkIdRateInput, setPerLinkIdRateInput] = useState(
+    String(getPerLinkAmount(settings, null, 'facebook_id')),
+  );
+  const [perLinkOldIdRateInput, setPerLinkOldIdRateInput] = useState(
+    String(getPerLinkAmount(settings, null, 'old_facebook_id')),
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setSalSingle(String(settings.plan50MonthlySalary));
     setAffiliatePctInput(String(getAffiliateCommissionPercent(settings)));
-    setPerLinkRateInput(String(getPerLinkAmount(settings)));
+    setPerLinkRateInput(String(getPerLinkAmount(settings, null, 'facebook_page')));
+    setPerLinkIdRateInput(String(getPerLinkAmount(settings, null, 'facebook_id')));
+    setPerLinkOldIdRateInput(String(getPerLinkAmount(settings, null, 'old_facebook_id')));
   }, [settings]);
 
   const analytics = useMemo(() => computeAdminGmailAnalytics(data), [data]);
@@ -169,6 +179,11 @@ export function AdminSalaryAffiliateTab({
     try {
       const nextMonthly = Math.max(0, Number(salSingle) || 0);
       const nextPerLink = Math.max(0, Math.min(10000, round2(Number(perLinkRateInput) || 0)));
+      const nextPerLinkId = Math.max(0, Math.min(10000, round2(Number(perLinkIdRateInput) || 0)));
+      const nextPerLinkOldId = Math.max(
+        0,
+        Math.min(10000, round2(Number(perLinkOldIdRateInput) || 0)),
+      );
       const nextAffiliatePct = Math.max(0, Math.min(100, round2(Number(affiliatePctInput) || 0)));
       await adminSaveSettings(userProfile, {
         ...settings,
@@ -176,12 +191,14 @@ export function AdminSalaryAffiliateTab({
         plan100MonthlySalary: nextMonthly,
         plan150MonthlySalary: nextMonthly,
         perLinkAmount: nextPerLink,
+        perLinkAmountId: nextPerLinkId,
+        perLinkAmountOldId: nextPerLinkOldId,
         affiliateCommissionPercent: nextAffiliatePct,
       });
       pushToast(
         'success',
         'Rates Saved',
-        `Affiliate commission updated to ${nextAffiliatePct}% (${formatINR(round2((nextPerLink * nextAffiliatePct) / 100))}/approved page).`,
+        `Pages ${formatINR(nextPerLink)} · ID ${formatINR(nextPerLinkId)} · Old ID ${formatINR(nextPerLinkOldId)} · Affiliate ${nextAffiliatePct}%.`,
       );
     } catch (err) {
       pushToast('error', 'Save Failed', err instanceof Error ? err.message : 'Unable to save.');
@@ -660,39 +677,103 @@ export function AdminSalaryAffiliateTab({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-violet-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="pt-4 border-t border-violet-100 space-y-3">
               <div>
                 <div className="text-xs font-bold text-violet-900">
-                  Per-Link Amount (₹ per Facebook Link)
+                  Per-Link Amount (Facebook Pages, Facebook ID &amp; Old Facebook ID)
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Shown beside every link paste box &amp; submitted link (e.g. ₹1.50 or ₹2).
+                  Teeno sections ke liye alag-alag rate set karein — har link paste box aur submitted
+                  link ke samne section ke hisaab se rate dikhega.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {[1.5, 2, 2.5, 3].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setPerLinkRateInput(String(preset))}
-                    className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border ${
-                      Number(perLinkRateInput) === preset
-                        ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
-                        : 'bg-violet-50 text-violet-800 border-violet-200'
-                    }`}
-                  >
-                    {formatINR(preset)}
-                  </button>
-                ))}
-                <input
-                  type="number"
-                  min={0}
-                  max={10000}
-                  step="0.5"
-                  value={perLinkRateInput}
-                  onChange={(e) => setPerLinkRateInput(e.target.value)}
-                  className="w-24 px-3 py-1.5 text-xs font-mono font-extrabold border border-violet-200 rounded-xl"
-                />
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="rounded-xl bg-fuchsia-50/60 border border-fuchsia-200 p-3 space-y-2">
+                  <div className="text-xs font-bold text-fuchsia-900">Facebook Pages (₹)</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[1.5, 2, 2.5, 3].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setPerLinkRateInput(String(preset))}
+                        className={`px-2 py-1 text-[11px] font-mono font-bold rounded-lg border ${
+                          Number(perLinkRateInput) === preset
+                            ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white border-transparent'
+                            : 'bg-white text-fuchsia-800 border-fuchsia-200'
+                        }`}
+                      >
+                        {formatINR(preset)}
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      step="0.5"
+                      value={perLinkRateInput}
+                      onChange={(e) => setPerLinkRateInput(e.target.value)}
+                      className="w-20 ml-auto px-2.5 py-1 text-xs font-mono font-extrabold bg-white border border-fuchsia-200 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-cyan-50/60 border border-cyan-200 p-3 space-y-2">
+                  <div className="text-xs font-bold text-cyan-900">Facebook ID (₹)</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[1.5, 2, 3, 5].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setPerLinkIdRateInput(String(preset))}
+                        className={`px-2 py-1 text-[11px] font-mono font-bold rounded-lg border ${
+                          Number(perLinkIdRateInput) === preset
+                            ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white border-transparent'
+                            : 'bg-white text-cyan-800 border-cyan-200'
+                        }`}
+                      >
+                        {formatINR(preset)}
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      step="0.5"
+                      value={perLinkIdRateInput}
+                      onChange={(e) => setPerLinkIdRateInput(e.target.value)}
+                      className="w-20 ml-auto px-2.5 py-1 text-xs font-mono font-extrabold bg-white border border-cyan-200 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-amber-50/60 border border-amber-200 p-3 space-y-2">
+                  <div className="text-xs font-bold text-amber-900">Old Facebook ID (₹)</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[2, 5, 10, 15].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setPerLinkOldIdRateInput(String(preset))}
+                        className={`px-2 py-1 text-[11px] font-mono font-bold rounded-lg border ${
+                          Number(perLinkOldIdRateInput) === preset
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-transparent'
+                            : 'bg-white text-amber-900 border-amber-200'
+                        }`}
+                      >
+                        {formatINR(preset)}
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      step="0.5"
+                      value={perLinkOldIdRateInput}
+                      onChange={(e) => setPerLinkOldIdRateInput(e.target.value)}
+                      className="w-20 ml-auto px-2.5 py-1 text-xs font-mono font-extrabold bg-white border border-amber-200 rounded-lg"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </form>
@@ -2795,60 +2876,164 @@ export function AdminSettingsTab({ data }: { data: AdminDataset }) {
             </div>
           </div>
 
-          {/* Per-Link Amount Card */}
-          <div className="bg-white border-2 border-violet-100 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          {/* Per-Link Amount Card (Pages, Facebook ID, Old Facebook ID) */}
+          <div className="bg-white border-2 border-violet-100 rounded-2xl p-6 shadow-xs space-y-4">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">
-                Per-Link Amount (₹ per Facebook Link)
+                Per-Link Amount (Pages, Facebook ID &amp; Old Facebook ID — Alag-Alag Rate)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Har Facebook link paste box aur submitted link ke samne yehi amount (e.g. ₹1.50 ya
-                ₹2) aur Pending / Approved status dikhega.
+                Teeno sections ke liye alag-alag per-link amount set karein. Users ko har section
+                ke link paste box aur submitted links ke samne us section ka exact rate dikhega.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {[1.5, 2, 2.5, 3].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setDraft((p) => ({ ...p, perLinkAmount: preset }))}
-                  className={`px-3 py-1.5 text-xs font-mono font-bold rounded-xl border transition-colors ${
-                    getPerLinkAmount(draft) === preset
-                      ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white border-transparent'
-                      : 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
-                  }`}
-                >
-                  {formatINR(preset)}
-                </button>
-              ))}
-              <input
-                type="number"
-                min={0}
-                max={10000}
-                step="0.5"
-                value={draft.perLinkAmount ?? 1.5}
-                onChange={(e) =>
-                  setDraft((p) => ({
-                    ...p,
-                    perLinkAmount: Math.max(0, Math.min(10000, round2(Number(e.target.value) || 0))),
-                  }))
-                }
-                className="w-28 px-3 py-1.5 text-xs font-mono font-extrabold border-2 border-violet-200 rounded-xl"
-              />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Facebook Pages Rate */}
+              <div className="rounded-xl bg-fuchsia-50/60 border border-fuchsia-200 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-fuchsia-900">Facebook Pages</span>
+                  <span className="text-xs font-mono font-bold text-fuchsia-700">
+                    {formatINR(getPerLinkAmount(draft, null, 'facebook_page'))}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[1.5, 2, 2.5, 3].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setDraft((p) => ({ ...p, perLinkAmount: preset }))}
+                      className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg border transition-colors ${
+                        getPerLinkAmount(draft, null, 'facebook_page') === preset
+                          ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white border-transparent'
+                          : 'bg-white text-fuchsia-800 border-fuchsia-200 hover:bg-fuchsia-100'
+                      }`}
+                    >
+                      {formatINR(preset)}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step="0.5"
+                  value={draft.perLinkAmount ?? 1.5}
+                  onChange={(e) =>
+                    setDraft((p) => ({
+                      ...p,
+                      perLinkAmount: Math.max(0, Math.min(10000, round2(Number(e.target.value) || 0))),
+                    }))
+                  }
+                  className="w-full px-3 py-2 text-xs font-mono font-extrabold bg-white border-2 border-fuchsia-200 rounded-xl"
+                />
+              </div>
+
+              {/* Facebook ID Rate */}
+              <div className="rounded-xl bg-cyan-50/60 border border-cyan-200 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-cyan-900">Facebook ID</span>
+                  <span className="text-xs font-mono font-bold text-cyan-700">
+                    {formatINR(getPerLinkAmount(draft, null, 'facebook_id'))}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[1.5, 2, 3, 5].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setDraft((p) => ({ ...p, perLinkAmountId: preset }))}
+                      className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg border transition-colors ${
+                        getPerLinkAmount(draft, null, 'facebook_id') === preset
+                          ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white border-transparent'
+                          : 'bg-white text-cyan-800 border-cyan-200 hover:bg-cyan-100'
+                      }`}
+                    >
+                      {formatINR(preset)}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step="0.5"
+                  value={draft.perLinkAmountId ?? draft.perLinkAmount ?? 1.5}
+                  onChange={(e) =>
+                    setDraft((p) => ({
+                      ...p,
+                      perLinkAmountId: Math.max(
+                        0,
+                        Math.min(10000, round2(Number(e.target.value) || 0)),
+                      ),
+                    }))
+                  }
+                  className="w-full px-3 py-2 text-xs font-mono font-extrabold bg-white border-2 border-cyan-200 rounded-xl"
+                />
+              </div>
+
+              {/* Old Facebook ID Rate */}
+              <div className="rounded-xl bg-amber-50/60 border border-amber-200 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-amber-900">Old Facebook ID</span>
+                  <span className="text-xs font-mono font-bold text-amber-800">
+                    {formatINR(getPerLinkAmount(draft, null, 'old_facebook_id'))}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[2, 5, 10, 15].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setDraft((p) => ({ ...p, perLinkAmountOldId: preset }))}
+                      className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg border transition-colors ${
+                        getPerLinkAmount(draft, null, 'old_facebook_id') === preset
+                          ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-transparent'
+                          : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      {formatINR(preset)}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step="0.5"
+                  value={draft.perLinkAmountOldId ?? draft.perLinkAmount ?? 1.5}
+                  onChange={(e) =>
+                    setDraft((p) => ({
+                      ...p,
+                      perLinkAmountOldId: Math.max(
+                        0,
+                        Math.min(10000, round2(Number(e.target.value) || 0)),
+                      ),
+                    }))
+                  }
+                  className="w-full px-3 py-2 text-xs font-mono font-extrabold bg-white border-2 border-amber-200 rounded-xl"
+                />
+              </div>
             </div>
           </div>
 
-          {/* Affiliate Commission % Per Approved Page Card */}
+          {/* Affiliate Commission % Per Approved Link Card */}
           <div className="bg-white border-2 border-pink-100 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">
-                Affiliate Commission (% Per Approved Page)
+                Affiliate Commission (% Per Approved Link)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Jitne pages approve honge utne pages par referrer ko yehi % commission milega — abhi:{' '}
-                <span className="font-mono font-bold text-emerald-700">
-                  {getAffiliateCommissionPercent(draft)}% of {formatINR(getPerLinkAmount(draft))} ={' '}
-                  {formatINR(getPerApprovedPageCommission(draft))} / approved page
+                Har approved link par referrer ko {getAffiliateCommissionPercent(draft)}% milega:{' '}
+                <span className="font-mono font-bold text-fuchsia-700">
+                  Pages {formatINR(getPerApprovedPageCommission(draft, null, 'facebook_page'))}
+                </span>{' '}
+                ·{' '}
+                <span className="font-mono font-bold text-cyan-700">
+                  ID {formatINR(getPerApprovedPageCommission(draft, null, 'facebook_id'))}
+                </span>{' '}
+                ·{' '}
+                <span className="font-mono font-bold text-amber-700">
+                  Old ID {formatINR(getPerApprovedPageCommission(draft, null, 'old_facebook_id'))}
                 </span>
                 .
               </p>
