@@ -28,6 +28,7 @@ export type WithdrawalStatus =
   | 'Rejected';
 
 export type WalletTransactionType =
+  | 'Link Approval Credit'
   | 'Affiliate Commission'
   | 'Monthly Salary'
   | 'Weekly Salary Credit'
@@ -216,6 +217,8 @@ export interface FacebookPageLink {
   lastWorkDate?: string;
   totalApprovedTasks?: number;
   commissionCredited?: boolean;
+  payoutCredited?: boolean;
+  payoutAmountCredited?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

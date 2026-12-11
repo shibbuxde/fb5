@@ -9,8 +9,40 @@ import type {
   UserProfile,
 } from '../types';
 
-export const DEFAULT_TRAINING_BANNER = '/src/assets/images/training_banner_hero_1795276292526.jpg';
-export const AUTH_SHOWCASE_IMAGE = '/src/assets/images/auth_editorial_workspace_1795276290450.jpg';
+import authEditorialWorkspace from '../assets/images/auth_editorial_workspace_1795276290450.jpg';
+import trainingBannerHero from '../assets/images/training_banner_hero_1795276292526.jpg';
+
+export const DEFAULT_TRAINING_BANNER = trainingBannerHero;
+export const AUTH_SHOWCASE_IMAGE = authEditorialWorkspace;
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  const value = String(text ?? '');
+  if (!value) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // Fall through to legacy textarea fallback
+  }
+  try {
+    if (typeof document === 'undefined') return false;
+    const textarea = document.createElement('textarea');
+    textarea.value = value;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 export const MAX_LINKS_PER_SECTION = 500;
 export const TOTAL_LINK_SECTIONS = 3;
@@ -906,7 +938,11 @@ export function sanitizeAdminSettings(
 
   const rawThumb = String(src.trainingThumbnailUrl ?? def.trainingThumbnailUrl);
   const trainingThumbnailUrl =
-    rawThumb.length <= 350000 ? rawThumb : DEFAULT_TRAINING_BANNER;
+    !rawThumb || rawThumb.startsWith('/src/assets/')
+      ? DEFAULT_TRAINING_BANNER
+      : rawThumb.length <= 350000
+        ? rawThumb
+        : DEFAULT_TRAINING_BANNER;
 
   const rawQr = String(src.paymentQrImageUrl ?? def.paymentQrImageUrl);
   const paymentQrImageUrl = rawQr.length <= 350000 ? rawQr : '';

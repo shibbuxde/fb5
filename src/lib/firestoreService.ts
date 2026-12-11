@@ -450,7 +450,7 @@ export async function submitTrainingPayment(
       userId: user.uid,
       eventType: 'training_payment_received',
       title: 'Training Payment Received',
-      message: `Your payment of ₹${amount} (UTR: ${utrNumber.trim()}) has been submitted for Admin verification.`,
+      message: `Your payment of ₹${amount} (UTR: ${utrNumber.trim()}) has been submitted for Admin verification.`.slice(0, 600),
       read: false,
       createdAt: serverTimestamp(),
     });
@@ -516,7 +516,7 @@ export async function adminVerifyTrainingPayment(
         userId: purchase.userId,
         eventType: 'training_payment_rejected',
         title: 'Training Payment Rejected',
-        message: adminNote || 'Your training payment could not be verified. Please check your UTR and submit again.',
+        message: (adminNote || 'Your training payment could not be verified. Please check your UTR and submit again.').slice(0, 600),
         read: false,
         createdAt: serverTimestamp(),
       });
@@ -528,7 +528,7 @@ export async function adminVerifyTrainingPayment(
       action: `Training Payment ${decision === 'verified' ? 'Verified' : 'Rejected'}`,
       targetType: 'training_purchase',
       targetId: purchase.id,
-      details: `${purchase.userCode} (${purchase.userName}) — ₹${purchase.amount} UTR ${purchase.utrNumber}. ${adminNote}`,
+      details: `${purchase.userCode} (${purchase.userName}) — ₹${purchase.amount} UTR ${purchase.utrNumber}. ${adminNote}`.slice(0, 1000),
       createdAt: serverTimestamp(),
     });
 
@@ -670,7 +670,7 @@ export async function enrollWorkPlan(
         userId: user.uid,
         eventType: 'plan_payment_submitted',
         title: 'Work Plan Payment Submitted',
-        message: `Payment of ₹${planPrice} (UTR: ${utrNumber.trim()}) submitted. Admin will verify it and unlock your Unlimited Links Work Plan.`,
+        message: `Payment of ₹${planPrice} (UTR: ${utrNumber.trim()}) submitted. Admin will verify it and unlock your Unlimited Links Work Plan.`.slice(0, 600),
         read: false,
         createdAt: serverTimestamp(),
       });
@@ -776,7 +776,7 @@ export async function adminVerifyPlanPurchase(
         if (refSnap.exists()) {
           await updateDoc(refDocRef, {
             trainingVerified: true,
-            referredPlanPages: plan.planPages,
+            referredPlanPages: safePlanPages,
             status: 'active',
             updatedAt: serverTimestamp(),
           });
@@ -952,12 +952,17 @@ export async function adminUpdateFacebookPageStatus(
   page: FacebookPageLink,
   status: FacebookPageStatus,
   rejectionReason = '',
-) {
+): Promise<{ ownerCreditedAmount: number; commissionCreditedAmount: number }> {
   try {
     const isApproving = status === 'Approved' || status === 'Work Active';
     const weekKey = getCurrentWeekKey();
+    const pageCategory = page.linkCategory || 'facebook_page';
+    const categoryMeta = getLinkCategoryMeta(pageCategory);
+    const payoutTxnId = `linkpay_${page.id}`;
     const commDocId = `affpg_${page.id}`;
 
+    let shouldCreditOwner = false;
+    let ownerWallet: UserWallet | null = null;
     let shouldCreditCommission = false;
     let referrerUid = '';
     let ownerDisplayName = page.userName || page.userCode;
@@ -971,23 +976,48 @@ export async function adminUpdateFacebookPageStatus(
     let refLinkPrev: Record<string, unknown> = {};
     const safePlanPages = page.planPages === 100 || page.planPages === 150 ? page.planPages : 50;
 
-    if (isApproving && !page.commissionCredited) {
-      const [ownerSnap, settingsSnap, existingCommSnap] = await Promise.all([
-        getDoc(doc(db, 'users', page.userId)),
-        getDoc(doc(db, 'admin_settings', 'global')),
-        getDoc(doc(db, 'weekly_commissions', commDocId)),
-      ]);
+    if (isApproving && (!page.payoutCredited || !page.commissionCredited)) {
+      const [ownerSnap, settingsSnap, ownerWalletSnap, existingPayoutTxnSnap, existingCommSnap] =
+        await Promise.all([
+          getDoc(doc(db, 'users', page.userId)),
+          getDoc(doc(db, 'admin_settings', 'global')),
+          getDoc(doc(db, 'wallets', page.userId)),
+          getDoc(doc(db, 'wallet_transactions', payoutTxnId)),
+          getDoc(doc(db, 'weekly_commissions', commDocId)),
+        ]);
 
       ownerData = ownerSnap.exists() ? (ownerSnap.data() as UserProfile) : null;
       if (ownerData?.fullName) ownerDisplayName = ownerData.fullName;
       referrerUid = ownerData?.referredByUid || '';
 
-      if (referrerUid && referrerUid !== page.userId && !existingCommSnap.exists()) {
-        const liveSettings: AdminSettings = settingsSnap.exists()
-          ? { ...DEFAULT_ADMIN_SETTINGS, ...(settingsSnap.data() as Partial<AdminSettings>) }
-          : DEFAULT_ADMIN_SETTINGS;
-        const pageCategory = page.linkCategory || 'facebook_page';
-        perLinkAmt = getPerLinkAmount(liveSettings, ownerData, pageCategory);
+      const liveSettings: AdminSettings = settingsSnap.exists()
+        ? { ...DEFAULT_ADMIN_SETTINGS, ...(settingsSnap.data() as Partial<AdminSettings>) }
+        : DEFAULT_ADMIN_SETTINGS;
+      perLinkAmt = getPerLinkAmount(liveSettings, ownerData, pageCategory);
+
+      if (!page.payoutCredited && !existingPayoutTxnSnap.exists() && perLinkAmt > 0) {
+        ownerWallet = ownerWalletSnap.exists()
+          ? (ownerWalletSnap.data() as UserWallet)
+          : {
+              userId: page.userId,
+              availableBalance: 0,
+              reservedBalance: 0,
+              pendingEarnings: 0,
+              totalSalaryIncome: 0,
+              totalAffiliateIncome: 0,
+              currentWeekEarnings: 0,
+              totalWithdrawn: 0,
+              lifetimeEarnings: 0,
+            };
+        shouldCreditOwner = true;
+      }
+
+      if (
+        !page.commissionCredited &&
+        referrerUid &&
+        referrerUid !== page.userId &&
+        !existingCommSnap.exists()
+      ) {
         commPct = getAffiliateCommissionPercent(liveSettings);
         commAmount = getPerApprovedPageCommission(liveSettings, ownerData, pageCategory);
 
@@ -1033,33 +1063,39 @@ export async function adminUpdateFacebookPageStatus(
       rejectionReason: rejectionReason.slice(0, 400),
       updatedAt: serverTimestamp(),
     };
+    if (shouldCreditOwner) {
+      pageUpdatePayload.payoutCredited = true;
+      pageUpdatePayload.payoutAmountCredited = perLinkAmt;
+    }
     if (shouldCreditCommission) {
       pageUpdatePayload.commissionCredited = true;
     }
     batch.update(doc(db, 'facebook_pages', page.id), pageUpdatePayload);
 
     let eventType = 'facebook_link_updated';
-    let title = `Facebook Page Status: ${status}`;
-    let message = `Slot #${page.slotIndex} (${page.normalizedUrl}) is now marked as ${status}.`;
+    let title = `${categoryMeta.label} Status: ${status}`;
+    let message = `${categoryMeta.slotPrefix} #${page.slotIndex} (${page.normalizedUrl}) is now marked as ${status}.`;
     if (status === 'Approved' || status === 'Work Active') {
       eventType = 'facebook_link_approved';
-      title = 'Facebook Link Approved';
-      message = `Slot #${page.slotIndex} (${page.normalizedUrl}) has been approved (${status}).`;
+      title = `${categoryMeta.label} Approved`;
+      message = shouldCreditOwner
+        ? `${categoryMeta.label} (${categoryMeta.slotPrefix} #${page.slotIndex} — ${page.normalizedUrl}) approved! ₹${perLinkAmt.toFixed(2)} instantly credited to your Wallet.`
+        : `${categoryMeta.slotPrefix} #${page.slotIndex} (${page.normalizedUrl}) has been approved (${status}).`;
     } else if (status === 'Rejected') {
       eventType = 'facebook_link_rejected';
-      title = 'Facebook Link Rejected';
-      message = `Slot #${page.slotIndex} (${page.normalizedUrl}) was rejected. ${rejectionReason || ''}`.trim();
+      title = `${categoryMeta.label} Rejected`;
+      message = `${categoryMeta.slotPrefix} #${page.slotIndex} (${page.normalizedUrl}) was rejected. ${rejectionReason || ''}`.trim();
     } else if (status === 'Page Deactivated') {
       eventType = 'page_deactivated';
       title = 'Page Deactivated';
-      message = `Slot #${page.slotIndex} (${page.normalizedUrl}) was marked Page Deactivated. Earnings will not accrue for deactivated pages.`;
+      message = `${categoryMeta.slotPrefix} #${page.slotIndex} (${page.normalizedUrl}) was marked Page Deactivated. Earnings will not accrue for deactivated links.`;
     }
 
     batch.set(doc(db, 'notifications', generateDocId('ntf')), {
       userId: page.userId,
       eventType,
-      title,
-      message,
+      title: title.slice(0, 120),
+      message: message.slice(0, 600),
       read: false,
       createdAt: serverTimestamp(),
     });
@@ -1075,6 +1111,42 @@ export async function adminUpdateFacebookPageStatus(
       changedBy: admin.uid,
       createdAt: serverTimestamp(),
     });
+
+    if (shouldCreditOwner && ownerWallet && perLinkAmt > 0) {
+      const prevAvail = Number(ownerWallet.availableBalance || 0);
+      const prevRes = Number(ownerWallet.reservedBalance || 0);
+      const prevPend = Number(ownerWallet.pendingEarnings || 0);
+      const prevSalary = Number(ownerWallet.totalSalaryIncome || 0);
+      const prevAff = Number(ownerWallet.totalAffiliateIncome || 0);
+      const prevWeek = Number(ownerWallet.currentWeekEarnings || 0);
+      const prevWithdrawn = Number(ownerWallet.totalWithdrawn || 0);
+      const prevLifetime = Number(ownerWallet.lifetimeEarnings || 0);
+
+      batch.set(doc(db, 'wallets', page.userId), {
+        userId: page.userId,
+        availableBalance: Math.max(0, round2(prevAvail + perLinkAmt)),
+        reservedBalance: Math.max(0, round2(prevRes)),
+        pendingEarnings: Math.max(0, round2(prevPend)),
+        totalSalaryIncome: Math.max(0, round2(prevSalary + perLinkAmt)),
+        totalAffiliateIncome: Math.max(0, round2(prevAff)),
+        currentWeekEarnings: Math.max(0, round2(prevWeek + perLinkAmt)),
+        totalWithdrawn: Math.max(0, round2(prevWithdrawn)),
+        lifetimeEarnings: Math.max(0, round2(prevLifetime + perLinkAmt)),
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'wallet_transactions', payoutTxnId), {
+        txnCode: generateShortCode('TXN-'),
+        userId: page.userId,
+        type: 'Link Approval Credit' as WalletTransactionType,
+        direction: 'credit',
+        amount: perLinkAmt,
+        description: `Approved ${categoryMeta.label} (${categoryMeta.slotPrefix} #${page.slotIndex}): ${page.normalizedUrl}`.slice(0, 400),
+        referenceId: page.id,
+        status: 'Completed',
+        createdAt: serverTimestamp(),
+      });
+    }
 
     if (shouldCreditCommission && referrerUid && refWallet && commAmount > 0) {
       batch.set(doc(db, 'weekly_commissions', commDocId), {
@@ -1119,7 +1191,7 @@ export async function adminUpdateFacebookPageStatus(
         type: 'Affiliate Commission' as WalletTransactionType,
         direction: 'credit',
         amount: commAmount,
-        description: `Affiliate commission (${commPct}% of ₹${perLinkAmt.toFixed(2)}) for approved page ${page.normalizedUrl} by ${ownerDisplayName}`.slice(0, 400),
+        description: `Affiliate commission (${commPct}% of ₹${perLinkAmt.toFixed(2)}) for approved ${categoryMeta.label} ${page.normalizedUrl} by ${ownerDisplayName}`.slice(0, 400),
         referenceId: page.id,
         status: 'Completed',
         createdAt: serverTimestamp(),
@@ -1162,7 +1234,7 @@ export async function adminUpdateFacebookPageStatus(
         userId: referrerUid,
         eventType: 'affiliate_page_commission',
         title: 'Affiliate Commission Credited',
-        message: `₹${commAmount.toFixed(2)} (${commPct}% of ₹${perLinkAmt.toFixed(2)}) credited to your Wallet for approved page ${page.normalizedUrl} by ${ownerDisplayName}.`.slice(0, 600),
+        message: `₹${commAmount.toFixed(2)} (${commPct}% of ₹${perLinkAmt.toFixed(2)}) credited to your Wallet for approved ${categoryMeta.label} ${page.normalizedUrl} by ${ownerDisplayName}.`.slice(0, 600),
         read: false,
         createdAt: serverTimestamp(),
       });
@@ -1174,12 +1246,19 @@ export async function adminUpdateFacebookPageStatus(
       action: `Page Status -> ${status}`,
       targetType: 'facebook_page',
       targetId: page.id,
-      details: `${page.userCode} Slot #${page.slotIndex} (${page.normalizedUrl})${
+      details: `${page.userCode} ${categoryMeta.slotPrefix} #${page.slotIndex} (${page.normalizedUrl})${
+        shouldCreditOwner ? ` | Owner Wallet +₹${perLinkAmt.toFixed(2)} (${categoryMeta.shortLabel})` : ''
+      }${
         shouldCreditCommission ? ` | Affiliate +₹${commAmount.toFixed(2)} (${commPct}%)` : ''
       } ${rejectionReason}`.trim().slice(0, 1000),
       createdAt: serverTimestamp(),
     });
     await batch.commit();
+
+    return {
+      ownerCreditedAmount: shouldCreditOwner ? perLinkAmt : 0,
+      commissionCreditedAmount: shouldCreditCommission ? commAmount : 0,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `facebook_pages/${page.id}`);
   }
@@ -1189,19 +1268,24 @@ export async function adminBulkApproveUserLinks(
   admin: UserProfile,
   targetUser: UserProfile,
   pages: FacebookPageLink[],
-): Promise<{ approvedCount: number; totalCommissionCredited: number }> {
+): Promise<{
+  approvedCount: number;
+  totalOwnerPayoutCredited: number;
+  totalCommissionCredited: number;
+}> {
   const pagesToApprove = pages.filter(
     (p) => p.userId === targetUser.uid && p.status === 'Pending Approval',
   );
   if (pagesToApprove.length === 0) {
-    return { approvedCount: 0, totalCommissionCredited: 0 };
+    return { approvedCount: 0, totalOwnerPayoutCredited: 0, totalCommissionCredited: 0 };
   }
 
   try {
     const weekKey = getCurrentWeekKey();
-    const [ownerSnap, settingsSnap] = await Promise.all([
+    const [ownerSnap, settingsSnap, ownerWalletSnap] = await Promise.all([
       getDoc(doc(db, 'users', targetUser.uid)),
       getDoc(doc(db, 'admin_settings', 'global')),
+      getDoc(doc(db, 'wallets', targetUser.uid)),
     ]);
 
     const ownerData = ownerSnap.exists() ? (ownerSnap.data() as UserProfile) : targetUser;
@@ -1216,6 +1300,44 @@ export async function adminBulkApproveUserLinks(
       : DEFAULT_ADMIN_SETTINGS;
     const commPct = getAffiliateCommissionPercent(liveSettings);
 
+    const ownerWallet: UserWallet = ownerWalletSnap.exists()
+      ? (ownerWalletSnap.data() as UserWallet)
+      : {
+          userId: targetUser.uid,
+          availableBalance: 0,
+          reservedBalance: 0,
+          pendingEarnings: 0,
+          totalSalaryIncome: 0,
+          totalAffiliateIncome: 0,
+          currentWeekEarnings: 0,
+          totalWithdrawn: 0,
+          lifetimeEarnings: 0,
+        };
+
+    // Determine which pages are eligible for instant owner wallet payout (deduplicated via wallet_transactions/linkpay_{id})
+    const ownerEligiblePageAmounts = new Map<string, number>();
+    const candidateOwnerPages = pagesToApprove.filter((p) => !p.payoutCredited);
+    const CHECK_CHUNK = 25;
+    for (let i = 0; i < candidateOwnerPages.length; i += CHECK_CHUNK) {
+      const slice = candidateOwnerPages.slice(i, i + CHECK_CHUNK);
+      const snaps = await Promise.all(
+        slice.map((pg) => getDoc(doc(db, 'wallet_transactions', `linkpay_${pg.id}`))),
+      );
+      snaps.forEach((snap, idx) => {
+        if (!snap.exists()) {
+          const pg = slice[idx];
+          const pgPayout = getPerLinkAmount(
+            liveSettings,
+            ownerData,
+            pg.linkCategory || 'facebook_page',
+          );
+          if (pgPayout > 0) {
+            ownerEligiblePageAmounts.set(pg.id, pgPayout);
+          }
+        }
+      });
+    }
+
     // Determine which pages are eligible for affiliate commission (deduplicated against weekly_commissions)
     const commEligiblePageAmounts = new Map<string, number>();
     let refWallet: UserWallet | null = null;
@@ -1225,7 +1347,6 @@ export async function adminBulkApproveUserLinks(
 
     if (referrerUid && commPct > 0) {
       const candidatePages = pagesToApprove.filter((p) => !p.commissionCredited);
-      const CHECK_CHUNK = 25;
       for (let i = 0; i < candidatePages.length; i += CHECK_CHUNK) {
         const slice = candidatePages.slice(i, i + CHECK_CHUNK);
         const snaps = await Promise.all(
@@ -1280,22 +1401,29 @@ export async function adminBulkApproveUserLinks(
       }
     }
 
-    // Commit page updates + activity records + commission records in safe chunks (<= 360 ops/batch)
-    const PAGE_CHUNK = 120;
+    // Commit page updates + activity records + owner payout txns + commission records in safe chunks (<= 400 ops/batch)
+    const PAGE_CHUNK = 100;
     for (let i = 0; i < pagesToApprove.length; i += PAGE_CHUNK) {
       const chunk = pagesToApprove.slice(i, i + PAGE_CHUNK);
       const batch = writeBatch(db);
 
       for (const pg of chunk) {
+        const pgCategoryMeta = getLinkCategoryMeta(pg.linkCategory || 'facebook_page');
+        const pgOwnerAmt = ownerEligiblePageAmounts.get(pg.id) || 0;
+        const creditOwnerThisPage = pgOwnerAmt > 0;
         const pgCommAmount = commEligiblePageAmounts.get(pg.id) || 0;
-        const creditThisPage = pgCommAmount > 0;
+        const creditCommThisPage = pgCommAmount > 0;
         const safePgPlanPages = pg.planPages === 100 || pg.planPages === 150 ? pg.planPages : 50;
         const pageUpdatePayload: Record<string, unknown> = {
           status: 'Work Active' as FacebookPageStatus,
           rejectionReason: '',
           updatedAt: serverTimestamp(),
         };
-        if (creditThisPage) {
+        if (creditOwnerThisPage) {
+          pageUpdatePayload.payoutCredited = true;
+          pageUpdatePayload.payoutAmountCredited = pgOwnerAmt;
+        }
+        if (creditCommThisPage) {
           pageUpdatePayload.commissionCredited = true;
         }
         batch.update(doc(db, 'facebook_pages', pg.id), pageUpdatePayload);
@@ -1313,7 +1441,21 @@ export async function adminBulkApproveUserLinks(
           createdAt: serverTimestamp(),
         });
 
-        if (creditThisPage && referrerUid) {
+        if (creditOwnerThisPage) {
+          batch.set(doc(db, 'wallet_transactions', `linkpay_${pg.id}`), {
+            txnCode: generateShortCode('TXN-'),
+            userId: pg.userId,
+            type: 'Link Approval Credit' as WalletTransactionType,
+            direction: 'credit',
+            amount: pgOwnerAmt,
+            description: `Approved ${pgCategoryMeta.label} (${pgCategoryMeta.slotPrefix} #${pg.slotIndex}): ${pg.normalizedUrl}`.slice(0, 400),
+            referenceId: pg.id,
+            status: 'Completed',
+            createdAt: serverTimestamp(),
+          });
+        }
+
+        if (creditCommThisPage && referrerUid) {
           batch.set(doc(db, 'weekly_commissions', `affpg_${pg.id}`), {
             referrerUid,
             referredUid: pg.userId,
@@ -1333,7 +1475,14 @@ export async function adminBulkApproveUserLinks(
       await batch.commit();
     }
 
-    // Final summary batch: user notification, aggregated affiliate wallet credit, admin log
+    // Final summary batch: owner wallet credit, user notification, aggregated affiliate wallet credit, admin log
+    const ownerCreditedCount = ownerEligiblePageAmounts.size;
+    let totalOwnerPayoutSum = 0;
+    ownerEligiblePageAmounts.forEach((amt) => {
+      totalOwnerPayoutSum += amt;
+    });
+    const totalOwnerPayoutCredited = round2(totalOwnerPayoutSum);
+
     const newlyCreditedCount = commEligiblePageAmounts.size;
     let totalCommissionSum = 0;
     commEligiblePageAmounts.forEach((amt) => {
@@ -1342,11 +1491,38 @@ export async function adminBulkApproveUserLinks(
     const totalCommissionCredited = round2(totalCommissionSum);
     const summaryBatch = writeBatch(db);
 
+    if (totalOwnerPayoutCredited > 0) {
+      const prevAvail = Number(ownerWallet.availableBalance || 0);
+      const prevRes = Number(ownerWallet.reservedBalance || 0);
+      const prevPend = Number(ownerWallet.pendingEarnings || 0);
+      const prevSalary = Number(ownerWallet.totalSalaryIncome || 0);
+      const prevAff = Number(ownerWallet.totalAffiliateIncome || 0);
+      const prevWeek = Number(ownerWallet.currentWeekEarnings || 0);
+      const prevWithdrawn = Number(ownerWallet.totalWithdrawn || 0);
+      const prevLifetime = Number(ownerWallet.lifetimeEarnings || 0);
+
+      summaryBatch.set(doc(db, 'wallets', targetUser.uid), {
+        userId: targetUser.uid,
+        availableBalance: Math.max(0, round2(prevAvail + totalOwnerPayoutCredited)),
+        reservedBalance: Math.max(0, round2(prevRes)),
+        pendingEarnings: Math.max(0, round2(prevPend)),
+        totalSalaryIncome: Math.max(0, round2(prevSalary + totalOwnerPayoutCredited)),
+        totalAffiliateIncome: Math.max(0, round2(prevAff)),
+        currentWeekEarnings: Math.max(0, round2(prevWeek + totalOwnerPayoutCredited)),
+        totalWithdrawn: Math.max(0, round2(prevWithdrawn)),
+        lifetimeEarnings: Math.max(0, round2(prevLifetime + totalOwnerPayoutCredited)),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     summaryBatch.set(doc(db, 'notifications', generateDocId('ntf')), {
       userId: targetUser.uid,
       eventType: 'facebook_link_approved',
       title: 'All Submitted Links Approved',
-      message: `${pagesToApprove.length} submitted link(s) have been approved by Admin and are now Work Active.`.slice(0, 600),
+      message: (totalOwnerPayoutCredited > 0
+        ? `${pagesToApprove.length} submitted link(s) approved by Admin! ₹${totalOwnerPayoutCredited.toFixed(2)} instantly credited to your Wallet.`
+        : `${pagesToApprove.length} submitted link(s) have been approved by Admin and are now Work Active.`
+      ).slice(0, 600),
       read: false,
       createdAt: serverTimestamp(),
     });
@@ -1439,6 +1615,10 @@ export async function adminBulkApproveUserLinks(
       targetType: 'user',
       targetId: targetUser.uid,
       details: `Approved ${pagesToApprove.length} pending link(s) for ${targetUser.email} (${targetUser.userCode})${
+        totalOwnerPayoutCredited > 0
+          ? ` | Owner Wallet +₹${totalOwnerPayoutCredited.toFixed(2)} (${ownerCreditedCount} links)`
+          : ''
+      }${
         totalCommissionCredited > 0
           ? ` | Affiliate +₹${totalCommissionCredited.toFixed(2)} (${newlyCreditedCount} links)`
           : ''
@@ -1450,6 +1630,7 @@ export async function adminBulkApproveUserLinks(
 
     return {
       approvedCount: pagesToApprove.length,
+      totalOwnerPayoutCredited,
       totalCommissionCredited,
     };
   } catch (error) {
@@ -1628,7 +1809,7 @@ export async function adminVerifyDailySubmission(
         userId,
         eventType: 'work_rejected',
         title: 'Daily Work Rejected',
-        message: rejectionReason || 'Your daily submission did not follow the official video instructions.',
+        message: (rejectionReason || 'Your daily submission did not follow the official video instructions.').slice(0, 600),
         read: false,
         createdAt: serverTimestamp(),
       });
@@ -1639,7 +1820,7 @@ export async function adminVerifyDailySubmission(
       action: `Daily Work ${status}`,
       targetType: 'daily_submission',
       targetId: submissionId,
-      details: rejectionReason || `Verified for page ${pageId}`,
+      details: (rejectionReason || `Verified for page ${pageId}`).slice(0, 1000),
       createdAt: serverTimestamp(),
     });
     await batch.commit();
@@ -1758,7 +1939,6 @@ export async function adminApproveWeeklyVerification(params: {
         ? settings.plan100MonthlySalary
         : settings.plan150MonthlySalary;
   const commPct = getAffiliateCommissionPercent(settings);
-  const perPageCommission = getPerApprovedPageCommission(settings, targetUser);
   const weeklyCommissionRate = commPct;
 
   const calculatedSalary = calculateWeeklySalary(
@@ -1770,7 +1950,7 @@ export async function adminApproveWeeklyVerification(params: {
 
   // Credit commission ONLY for approved pages that have not already been credited on page approval
   let uncreditedApprovedPages: FacebookPageLink[] = [];
-  if (referrerUid && perPageCommission > 0) {
+  if (referrerUid && commPct > 0) {
     const pagesSnap = await getDocs(
       query(
         collection(db, 'facebook_pages'),
@@ -1788,8 +1968,16 @@ export async function adminApproveWeeklyVerification(params: {
   }
   const uncreditedPagesCount = Math.min(verifiedActivePages, uncreditedApprovedPages.length);
   const calculatedCommission =
-    referrerUid && uncreditedPagesCount > 0 && perPageCommission > 0
-      ? round2(uncreditedPagesCount * perPageCommission)
+    referrerUid && uncreditedPagesCount > 0 && commPct > 0
+      ? round2(
+          uncreditedApprovedPages
+            .slice(0, uncreditedPagesCount)
+            .reduce(
+              (sum, pg) =>
+                sum + getPerApprovedPageCommission(settings, targetUser, pg.linkCategory || 'facebook_page'),
+              0,
+            ),
+        )
       : 0;
 
   try {
@@ -1875,7 +2063,10 @@ export async function adminApproveWeeklyVerification(params: {
       pendingEarnings: 0,
       totalSalaryIncome: Math.max(0, round2(Number(workerWallet.totalSalaryIncome || 0) + calculatedSalary)),
       totalAffiliateIncome: Math.max(0, round2(Number(workerWallet.totalAffiliateIncome || 0))),
-      currentWeekEarnings: Math.max(0, round2(calculatedSalary)),
+      currentWeekEarnings: Math.max(
+        0,
+        round2(Number(workerWallet.currentWeekEarnings || 0) + calculatedSalary),
+      ),
       totalWithdrawn: Math.max(0, round2(Number(workerWallet.totalWithdrawn || 0))),
       lifetimeEarnings: Math.max(0, round2(Number(workerWallet.lifetimeEarnings || 0) + calculatedSalary)),
       updatedAt: serverTimestamp(),
@@ -1899,19 +2090,21 @@ export async function adminApproveWeeklyVerification(params: {
       userId: targetUser.uid,
       eventType: 'weekly_verification_completed',
       title: 'Weekly Verification Completed',
-      message: `Your 7-day verification for Week ${weekKey} is completed (${verifiedActivePages}/${plan.planPages} active pages verified).`,
+      message: `Your 7-day verification for Week ${weekKey} is completed (${verifiedActivePages}/${plan.planPages} active pages verified).`.slice(0, 600),
       read: false,
       createdAt: serverTimestamp(),
     });
 
-    batch.set(doc(db, 'notifications', generateDocId('ntf')), {
-      userId: targetUser.uid,
-      eventType: 'weekly_salary_credited',
-      title: 'Weekly Salary Credited',
-      message: `₹${calculatedSalary.toFixed(2)} credited to your Available Wallet for Week ${weekKey} (${verifiedActivePages}/${plan.planPages} verified active pages).`,
-      read: false,
-      createdAt: serverTimestamp(),
-    });
+    if (calculatedSalary > 0) {
+      batch.set(doc(db, 'notifications', generateDocId('ntf')), {
+        userId: targetUser.uid,
+        eventType: 'weekly_salary_credited',
+        title: 'Weekly Salary Credited',
+        message: `₹${calculatedSalary.toFixed(2)} credited to your Available Wallet for Week ${weekKey} (${verifiedActivePages}/${plan.planPages} verified active pages).`.slice(0, 600),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
 
     // 2. Direct Referrer Weekly Affiliate Commission (if applicable)
     if (referrerUid && calculatedCommission > 0) {
@@ -2010,7 +2203,7 @@ export async function adminApproveWeeklyVerification(params: {
       action: 'Weekly Verification Approved & Credited',
       targetType: 'weekly_verification',
       targetId: verificationId,
-      details: `${targetUser.userCode} Week ${weekKey}: ${verifiedActivePages}/${plan.planPages} pages | Salary ₹${calculatedSalary} | Affiliate ₹${calculatedCommission}`,
+      details: `${targetUser.userCode} Week ${weekKey}: ${verifiedActivePages}/${plan.planPages} pages | Salary ₹${calculatedSalary} | Affiliate ₹${calculatedCommission}`.slice(0, 1000),
       createdAt: serverTimestamp(),
     });
 
@@ -2112,7 +2305,7 @@ export async function adminRejectWeeklyVerification(params: {
       userId: targetUser.uid,
       eventType: 'weekly_verification_rejected',
       title: 'Weekly Verification Rejected',
-      message: `Your 7-day verification for Week ${weekKey} was rejected. ${adminNotes || 'Please review daily video compliance with Admin.'}`,
+      message: `Your 7-day verification for Week ${weekKey} was rejected. ${adminNotes || 'Please review daily video compliance with Admin.'}`.slice(0, 600),
       read: false,
       createdAt: serverTimestamp(),
     });
@@ -2123,7 +2316,7 @@ export async function adminRejectWeeklyVerification(params: {
       action: 'Weekly Verification Rejected',
       targetType: 'weekly_verification',
       targetId: verificationId,
-      details: `${targetUser.userCode} Week ${weekKey}: ${adminNotes || 'Rejected'}`,
+      details: `${targetUser.userCode} Week ${weekKey}: ${adminNotes || 'Rejected'}`.slice(0, 1000),
       createdAt: serverTimestamp(),
     });
 
@@ -2194,71 +2387,75 @@ export async function submitWithdrawalRequest(
   const txnId = generateDocId('txn');
 
   try {
-    // Re-read fresh wallet balance from Firestore to prevent stale-state reserve errors
+    // Atomic transaction prevents concurrent double-withdrawal race conditions
     const walletRef = doc(db, 'wallets', user.uid);
-    const liveWalletSnap = await getDoc(walletRef);
-    const liveWallet = liveWalletSnap.exists() ? (liveWalletSnap.data() as UserWallet) : wallet;
-    const liveAvail = Number(liveWallet.availableBalance || 0);
-    const liveReserved = Number(liveWallet.reservedBalance || 0);
+    const withdrawalRef = doc(db, 'withdrawal_requests', withdrawalId);
+    const txnRef = doc(db, 'wallet_transactions', txnId);
+    const notifRef = doc(db, 'notifications', generateDocId('ntf'));
 
-    if (cleanAmount > liveAvail) {
-      throw new Error('Requested amount exceeds your Available Wallet Balance.');
-    }
+    await runTransaction(db, async (tx) => {
+      const liveWalletSnap = await tx.get(walletRef);
+      const liveWallet = liveWalletSnap.exists() ? (liveWalletSnap.data() as UserWallet) : wallet;
+      const liveAvail = Number(liveWallet.availableBalance || 0);
+      const liveReserved = Number(liveWallet.reservedBalance || 0);
 
-    const batch = writeBatch(db);
-    // Reserve funds immediately from availableBalance -> reservedBalance
-    batch.update(walletRef, {
-      availableBalance: Math.max(0, round2(liveAvail - cleanAmount)),
-      reservedBalance: Math.max(0, round2(liveReserved + cleanAmount)),
-      updatedAt: serverTimestamp(),
+      if (cleanAmount > liveAvail) {
+        throw new Error('Requested amount exceeds your Available Wallet Balance.');
+      }
+
+      // Reserve funds atomically from availableBalance -> reservedBalance
+      tx.update(walletRef, {
+        availableBalance: Math.max(0, round2(liveAvail - cleanAmount)),
+        reservedBalance: Math.max(0, round2(liveReserved + cleanAmount)),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(withdrawalRef, {
+        requestCode,
+        userId: user.uid,
+        userCode: (user.userCode || 'PW-000').slice(0, 32),
+        userName: (user.fullName || 'Creator').slice(0, 120),
+        amount: cleanAmount,
+        methodType,
+        methodSummary: methodSummary.slice(0, 300),
+        accountHolderName: (
+          methodType === 'bank'
+            ? paymentMethod.bankHolderName || ''
+            : paymentMethod.upiHolderName?.trim() || user.fullName || ''
+        ).slice(0, 120),
+        bankName: methodType === 'bank' ? (paymentMethod.bankName || '').slice(0, 120) : '',
+        accountNumber: methodType === 'bank' ? (paymentMethod.accountNumber || '').slice(0, 40) : '',
+        ifscCode: methodType === 'bank' ? (paymentMethod.ifscCode || '').slice(0, 20) : '',
+        upiId: methodType === 'upi' ? (paymentMethod.upiId || '').slice(0, 120) : '',
+        status: 'Pending',
+        utrReference: '',
+        adminNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(txnRef, {
+        txnCode: generateShortCode('TXN-'),
+        userId: user.uid,
+        type: 'Withdrawal',
+        direction: 'debit',
+        amount: cleanAmount,
+        description: `Withdrawal request ${requestCode} via ${methodSummary}`.slice(0, 400),
+        referenceId: withdrawalId,
+        status: 'Pending',
+        createdAt: serverTimestamp(),
+      });
+
+      tx.set(notifRef, {
+        userId: user.uid,
+        eventType: 'withdrawal_submitted',
+        title: 'Withdrawal Request Submitted',
+        message: `Withdrawal ${requestCode} for ₹${cleanAmount.toFixed(2)} has been submitted and reserved.`.slice(0, 600),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
     });
 
-    batch.set(doc(db, 'withdrawal_requests', withdrawalId), {
-      requestCode,
-      userId: user.uid,
-      userCode: (user.userCode || 'PW-000').slice(0, 32),
-      userName: (user.fullName || 'Creator').slice(0, 120),
-      amount: cleanAmount,
-      methodType,
-      methodSummary: methodSummary.slice(0, 300),
-      accountHolderName: (
-        methodType === 'bank'
-          ? paymentMethod.bankHolderName || ''
-          : paymentMethod.upiHolderName?.trim() || user.fullName || ''
-      ).slice(0, 120),
-      bankName: methodType === 'bank' ? (paymentMethod.bankName || '').slice(0, 120) : '',
-      accountNumber: methodType === 'bank' ? (paymentMethod.accountNumber || '').slice(0, 40) : '',
-      ifscCode: methodType === 'bank' ? (paymentMethod.ifscCode || '').slice(0, 20) : '',
-      upiId: methodType === 'upi' ? (paymentMethod.upiId || '').slice(0, 120) : '',
-      status: 'Pending',
-      utrReference: '',
-      adminNote: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    batch.set(doc(db, 'wallet_transactions', txnId), {
-      txnCode: generateShortCode('TXN-'),
-      userId: user.uid,
-      type: 'Withdrawal',
-      direction: 'debit',
-      amount: cleanAmount,
-      description: `Withdrawal request ${requestCode} via ${methodSummary}`.slice(0, 400),
-      referenceId: withdrawalId,
-      status: 'Pending',
-      createdAt: serverTimestamp(),
-    });
-
-    batch.set(doc(db, 'notifications', generateDocId('ntf')), {
-      userId: user.uid,
-      eventType: 'withdrawal_submitted',
-      title: 'Withdrawal Request Submitted',
-      message: `Withdrawal ${requestCode} for ₹${cleanAmount.toFixed(2)} has been submitted and reserved.`.slice(0, 600),
-      read: false,
-      createdAt: serverTimestamp(),
-    });
-
-    await batch.commit();
     return requestCode;
   } catch (error) {
     if (error instanceof Error && error.message.includes('Available Wallet Balance')) {
@@ -3038,7 +3235,7 @@ export async function adminCreditAffiliateBonus(
       action: 'Credited Affiliate Commission',
       targetType: 'wallet',
       targetId: referrer.uid,
-      details: `${referrer.email} +₹${cleanAmount}${referred ? ` (from ${referred.email})` : ''}: ${desc}`,
+      details: `${referrer.email} +₹${cleanAmount}${referred ? ` (from ${referred.email})` : ''}: ${desc}`.slice(0, 1000),
       createdAt: serverTimestamp(),
     });
 

@@ -1647,6 +1647,7 @@ export function AdminWalletPayoutsTab({ data }: { data: AdminDataset }) {
                     className="px-3 py-1.5 text-xs bg-white border border-violet-200 rounded-xl"
                   >
                     <option value="ALL">All Types</option>
+                    <option value="Link Approval Credit">Link Approval Credit</option>
                     <option value="Weekly Salary Credit">Weekly Salary Credit</option>
                     <option value="Monthly Salary">Monthly Salary</option>
                     <option value="Affiliate Commission">Affiliate Commission</option>

@@ -28,6 +28,7 @@ import {
   fetchIdNamePool,
 } from '../../lib/firestoreService';
 import {
+  copyTextToClipboard,
   getShuffledIdNamesForUser,
   MAX_LINKS_PER_SECTION,
   normalizePoolNameKey,
@@ -954,7 +955,7 @@ export function AdminNamePoolTab({ data }: { data: AdminDataset }) {
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard.writeText(name);
+                            void copyTextToClipboard(name);
                             pushToast('info', 'Copied', name);
                           }}
                           className="p-1 text-slate-400 hover:text-blue-600 rounded"
@@ -1151,7 +1152,7 @@ export function AdminNamePoolTab({ data }: { data: AdminDataset }) {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      navigator.clipboard.writeText(u.assignedPageName || '');
+                                      void copyTextToClipboard(u.assignedPageName || '');
                                       pushToast('info', 'Copied', u.assignedPageName || '');
                                     }}
                                     className="text-violet-600 hover:text-pink-600"

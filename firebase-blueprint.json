@@ -194,6 +194,8 @@
         "lastWorkDate": { "type": "string", "maxLength": 40 },
         "totalApprovedTasks": { "type": "number" },
         "commissionCredited": { "type": "boolean" },
+        "payoutCredited": { "type": "boolean", "description": "True once the per-link payout has been credited to the link owner's wallet upon approval." },
+        "payoutAmountCredited": { "type": "number", "description": "Exact INR amount credited to the link owner's wallet when this link was approved." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -372,7 +374,7 @@
         "userId": { "type": "string", "maxLength": 128 },
         "type": {
           "type": "string",
-          "enum": ["Affiliate Commission", "Monthly Salary", "Weekly Salary Credit", "Withdrawal", "Refund", "Admin Adjustment"]
+          "enum": ["Link Approval Credit", "Affiliate Commission", "Monthly Salary", "Weekly Salary Credit", "Withdrawal", "Refund", "Admin Adjustment"]
         },
         "direction": { "type": "string", "enum": ["credit", "debit"] },
         "amount": { "type": "number" },

@@ -18,8 +18,16 @@ export function EarningsSalaryPayoutView({
 }: {
   mode: 'earnings' | 'monthly-salary' | 'weekly-payout';
 }) {
-  const { userProfile, settings, wallet, myPages, mySalaries, myCommissions, setUserView } =
-    useApp();
+  const {
+    userProfile,
+    settings,
+    wallet,
+    myPages,
+    mySalaries,
+    myCommissions,
+    myTransactions,
+    setUserView,
+  } = useApp();
 
   const [calcLinks, setCalcLinks] = useState(100);
   const [calcCategory, setCalcCategory] = useState<FacebookLinkCategory>('facebook_page');
@@ -34,7 +42,29 @@ export function EarningsSalaryPayoutView({
   const oldIdRate = getPerLinkAmount(settings, userProfile, 'old_facebook_id');
   const calcRate = getPerLinkAmount(settings, userProfile, calcCategory);
   const paymentRequired = isPlanPaymentRequired(settings);
+  const effectiveMinWithdrawal = Math.max(1, Number(settings.minWithdrawalLimit) || 1);
   const estimatedEarnings = round2(calcLinks * calcRate);
+
+  const earningsCreditEntries = [
+    ...myTransactions
+      .filter((t) => t.direction === 'credit' && t.type === 'Link Approval Credit')
+      .map((t) => ({
+        id: `txn_${t.id}`,
+        label: t.txnCode || 'Link Credit',
+        detail: t.description || 'Approved link instant wallet credit',
+        amount: t.amount,
+        createdAt: t.createdAt,
+        ms: t.createdAt?.toMillis ? t.createdAt.toMillis() : 0,
+      })),
+    ...mySalaries.map((s) => ({
+      id: `sal_${s.id}`,
+      label: s.weekKey,
+      detail: `${s.verifiedActivePages} verified active links`,
+      amount: s.amount,
+      createdAt: s.createdAt,
+      ms: s.createdAt?.toMillis ? s.createdAt.toMillis() : 0,
+    })),
+  ].sort((a, b) => b.ms - a.ms);
 
   return (
     <div className="space-y-8">
@@ -73,7 +103,7 @@ export function EarningsSalaryPayoutView({
         <MetricCell
           label="Lifetime Verified Earnings"
           value={formatINR(wallet.lifetimeEarnings)}
-          subtext={`Min Withdrawal: ${formatINR(settings.minWithdrawalLimit)}`}
+          subtext={`Min Withdrawal: ${formatINR(effectiveMinWithdrawal)}`}
         />
       </div>
 
@@ -132,7 +162,7 @@ export function EarningsSalaryPayoutView({
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
             <span>
               Verified wallet credits remain permanently saved and can be withdrawn anytime via Bank
-              or UPI once your balance reaches {formatINR(settings.minWithdrawalLimit)}.
+              or UPI once your balance reaches {formatINR(effectiveMinWithdrawal)}.
             </span>
           </div>
         </div>
@@ -210,7 +240,7 @@ export function EarningsSalaryPayoutView({
             Go to Withdrawal →
           </button>
         </div>
-        {mySalaries.length === 0 ? (
+        {earningsCreditEntries.length === 0 ? (
           <div className="p-6">
             <EmptyState
               title="No Earnings Credits Yet"
@@ -222,24 +252,26 @@ export function EarningsSalaryPayoutView({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
-                  <th className="py-3 px-4">Period</th>
-                  <th className="py-3 px-4 text-right">Approved Links</th>
+                  <th className="py-3 px-4">Reference</th>
+                  <th className="py-3 px-4">Details</th>
                   <th className="py-3 px-4 text-right">Amount Credited</th>
                   <th className="py-3 px-4">Date</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {mySalaries.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-900">{s.weekKey}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
-                      {s.verifiedActivePages}
+                {earningsCreditEntries.map((entry) => (
+                  <tr key={entry.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-4 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                      {entry.label}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-700">
-                      {formatINR(s.amount)}
+                    <td className="py-3 px-4 text-slate-700 max-w-md truncate" title={entry.detail}>
+                      {entry.detail}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-700 whitespace-nowrap">
+                      +{formatINR(entry.amount)}
                     </td>
                     <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
-                      {formatTimestamp(s.createdAt)}
+                      {formatTimestamp(entry.createdAt)}
                     </td>
                   </tr>
                 ))}

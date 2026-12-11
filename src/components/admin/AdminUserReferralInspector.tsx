@@ -48,6 +48,7 @@ import {
 } from '../../lib/firestoreService';
 import {
   calculateLinksTotalAmount,
+  copyTextToClipboard,
   formatINR,
   formatTimestamp,
   getAffiliateCommissionPercent,
@@ -295,7 +296,7 @@ export function AdminUserReferralInspector({
   if (!adminUser) return null;
 
   const copyText = (label: string, val: string) => {
-    navigator.clipboard.writeText(val);
+    void copyTextToClipboard(val);
     pushToast('info', `${label} Copied`, val);
   };
 
@@ -1392,8 +1393,12 @@ export function AdminUserReferralInspector({
                                 'success',
                                 `${res.approvedCount} Links Approved!`,
                                 `${selectedUser.email} ke sabhi pending links approve ho gaye${
+                                  res.totalOwnerPayoutCredited > 0
+                                    ? ` · Wallet +${formatINR(res.totalOwnerPayoutCredited)}`
+                                    : ''
+                                }${
                                   res.totalCommissionCredited > 0
-                                    ? ` (Affiliate +${formatINR(res.totalCommissionCredited)})`
+                                    ? ` · Affiliate +${formatINR(res.totalCommissionCredited)}`
                                     : ''
                                 }.`,
                               );
@@ -1502,8 +1507,21 @@ export function AdminUserReferralInspector({
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await adminUpdateFacebookPageStatus(adminUser, pg, 'Work Active', '');
-                                  pushToast('success', 'Link Approved', `Slot #${pg.slotIndex} active.`);
+                                  const res = await adminUpdateFacebookPageStatus(
+                                    adminUser,
+                                    pg,
+                                    'Work Active',
+                                    '',
+                                  );
+                                  pushToast(
+                                    'success',
+                                    'Link Approved',
+                                    `${meta.slotPrefix} #${pg.slotIndex} active${
+                                      res.ownerCreditedAmount > 0
+                                        ? ` · Wallet +${formatINR(res.ownerCreditedAmount)}`
+                                        : ''
+                                    }.`,
+                                  );
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
                               >

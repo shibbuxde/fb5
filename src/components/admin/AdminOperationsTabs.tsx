@@ -349,8 +349,12 @@ export function AdminOverviewTab({
                                       'success',
                                       `${res.approvedCount} Links Approved!`,
                                       `${row.email} ke sabhi pending links approve ho gaye${
+                                        res.totalOwnerPayoutCredited > 0
+                                          ? ` · Wallet +${formatINR(res.totalOwnerPayoutCredited)}`
+                                          : ''
+                                      }${
                                         res.totalCommissionCredited > 0
-                                          ? ` (Affiliate +${formatINR(res.totalCommissionCredited)})`
+                                          ? ` · Affiliate +${formatINR(res.totalCommissionCredited)}`
                                           : ''
                                       }.`,
                                     );
@@ -1110,8 +1114,12 @@ export function AdminWorkTab({
                                   'success',
                                   `${res.approvedCount} Links Approved!`,
                                   `${row.email} ke sabhi pending links approve ho gaye${
+                                    res.totalOwnerPayoutCredited > 0
+                                      ? ` · Wallet +${formatINR(res.totalOwnerPayoutCredited)}`
+                                      : ''
+                                  }${
                                     res.totalCommissionCredited > 0
-                                      ? ` (Affiliate +${formatINR(res.totalCommissionCredited)})`
+                                      ? ` · Affiliate +${formatINR(res.totalCommissionCredited)}`
                                       : ''
                                   }.`,
                                 );
@@ -1343,7 +1351,24 @@ export function AdminWorkTab({
                             {row.pendingCount > 0 ? (
                               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200">
                                 <div className="text-xs font-bold text-emerald-900">
-                                  {row.pendingCount} pending link(s) ready for approval ({formatINR(round2(row.pendingCount * rowPerLinkRate))})
+                                  {row.pendingCount} pending link(s) ready for approval (
+                                  {formatINR(
+                                    round2(
+                                      row.pages
+                                        .filter((p) => p.status === 'Pending Approval')
+                                        .reduce(
+                                          (sum, p) =>
+                                            sum +
+                                            getPerLinkAmount(
+                                              settings,
+                                              row.user,
+                                              p.linkCategory || 'facebook_page',
+                                            ),
+                                          0,
+                                        ),
+                                    ),
+                                  )}
+                                  )
                                 </div>
                                 <button
                                   type="button"
@@ -1359,7 +1384,15 @@ export function AdminWorkTab({
                                       pushToast(
                                         'success',
                                         `${res.approvedCount} Links Approved!`,
-                                        `${row.email} ke sabhi pending links approve ho gaye.`,
+                                        `${row.email} ke sabhi pending links approve ho gaye${
+                                          res.totalOwnerPayoutCredited > 0
+                                            ? ` · Wallet +${formatINR(res.totalOwnerPayoutCredited)}`
+                                            : ''
+                                        }${
+                                          res.totalCommissionCredited > 0
+                                            ? ` · Affiliate +${formatINR(res.totalCommissionCredited)}`
+                                            : ''
+                                        }.`,
                                       );
                                     } catch (err) {
                                       pushToast(
@@ -1435,13 +1468,21 @@ export function AdminWorkTab({
                                           <button
                                             type="button"
                                             onClick={async () => {
-                                              await adminUpdateFacebookPageStatus(
+                                              const res = await adminUpdateFacebookPageStatus(
                                                 userProfile,
                                                 pg,
                                                 'Work Active',
                                                 '',
                                               );
-                                              pushToast('success', 'Link Approved', pg.normalizedUrl);
+                                              pushToast(
+                                                'success',
+                                                'Link Approved',
+                                                `${pg.normalizedUrl}${
+                                                  res.ownerCreditedAmount > 0
+                                                    ? ` · Wallet +${formatINR(res.ownerCreditedAmount)}`
+                                                    : ''
+                                                }`,
+                                              );
                                             }}
                                             className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md"
                                           >
@@ -1665,13 +1706,21 @@ export function AdminWorkTab({
                                   <button
                                     type="button"
                                     onClick={async () => {
-                                      await adminUpdateFacebookPageStatus(
+                                      const res = await adminUpdateFacebookPageStatus(
                                         userProfile,
                                         pg,
                                         'Work Active',
                                         '',
                                       );
-                                      pushToast('success', 'Link Approved', pg.normalizedUrl);
+                                      pushToast(
+                                        'success',
+                                        'Link Approved',
+                                        `${pg.normalizedUrl}${
+                                          res.ownerCreditedAmount > 0
+                                            ? ` · Wallet +${formatINR(res.ownerCreditedAmount)}`
+                                            : ''
+                                        }`,
+                                      );
                                     }}
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
                                   >
@@ -1726,7 +1775,7 @@ export function AdminWorkTab({
                                           'Did not meet guidelines'
                                         ).trim()
                                       : '';
-                                    await adminUpdateFacebookPageStatus(
+                                    const res = await adminUpdateFacebookPageStatus(
                                       userProfile,
                                       pg,
                                       nextStatus,
@@ -1735,7 +1784,11 @@ export function AdminWorkTab({
                                     pushToast(
                                       'success',
                                       'Status Updated',
-                                      `Slot #${pg.slotIndex} → ${nextStatus}`,
+                                      `Slot #${pg.slotIndex} → ${nextStatus}${
+                                        res.ownerCreditedAmount > 0
+                                          ? ` · Wallet +${formatINR(res.ownerCreditedAmount)}`
+                                          : ''
+                                      }`,
                                     );
                                   }}
                                   className="px-2.5 py-1.5 text-xs font-bold bg-white border border-violet-200 rounded-lg"

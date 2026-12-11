@@ -26,6 +26,7 @@ import {
 } from '../../lib/firestoreService';
 import {
   canonicalizeFacebookUrl,
+  copyTextToClipboard,
   DUPLICATE_FB_ERROR_MESSAGE,
   formatINR,
   formatTimestamp,
@@ -85,18 +86,7 @@ export function WorkPlansView() {
   );
 
   const handleCopySlotName = async (slotKey: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(label);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = label;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
+    await copyTextToClipboard(label);
     setCopiedSlotNameKey(slotKey);
     pushToast('info', 'Copied!', label);
     window.setTimeout(() => {
@@ -119,13 +109,8 @@ export function WorkPlansView() {
     null;
 
   const planAllLinks = useMemo(
-    () =>
-      activePlan
-        ? myPages
-            .filter((p) => p.planPurchaseId === activePlan.id)
-            .sort((a, b) => a.slotIndex - b.slotIndex)
-        : [],
-    [activePlan, myPages],
+    () => [...myPages].sort((a, b) => a.slotIndex - b.slotIndex),
+    [myPages],
   );
 
   const pageSectionLinks = useMemo(
@@ -559,7 +544,7 @@ export function WorkPlansView() {
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard.writeText(userProfile.assignedPageName || '');
+                        void copyTextToClipboard(userProfile.assignedPageName || '');
                         pushToast('info', 'Copied Assigned Keyword', userProfile.assignedPageName || '');
                       }}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-fuchsia-600 hover:bg-fuchsia-700 rounded-lg"

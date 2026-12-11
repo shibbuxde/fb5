@@ -16,6 +16,7 @@ import { useApp } from '../context/AppContext';
 import { enrollWorkPlan } from '../lib/firestoreService';
 import {
   compressImageToDataUrl,
+  copyTextToClipboard,
   formatINR,
   formatTimestamp,
   getPerLinkAmount,
@@ -58,7 +59,7 @@ export function PaymentPageView() {
   const isFreePlan = payableAmount <= 0;
 
   const handleCopyUpi = () => {
-    navigator.clipboard.writeText(settings.paymentUpiId || 'facebookearner@upi');
+    void copyTextToClipboard(settings.paymentUpiId || 'facebookearner@upi');
     setCopiedUpi(true);
     pushToast('success', 'UPI ID Copied', settings.paymentUpiId || 'facebookearner@upi');
     window.setTimeout(() => setCopiedUpi(false), 1800);

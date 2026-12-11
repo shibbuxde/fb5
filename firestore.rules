@@ -255,7 +255,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'userId', 'userCode', 'userName', 'planPurchaseId', 'planPages', 'slotIndex', 'linkCategory',
           'rawUrl', 'normalizedUrl', 'canonicalKey', 'status', 'rejectionReason',
-          'lastWorkDate', 'totalApprovedTasks', 'commissionCredited', 'createdAt', 'updatedAt'
+          'lastWorkDate', 'totalApprovedTasks', 'commissionCredited',
+          'payoutCredited', 'payoutAmountCredited', 'createdAt', 'updatedAt'
         ]) &&
         reqStr(data, 'userId', 1, 128) &&
         reqStr(data, 'userCode', 3, 32) &&
@@ -275,6 +276,8 @@ service cloud.firestore {
         optStr(data, 'lastWorkDate', 40) &&
         (!('totalApprovedTasks' in data) || reqNum(data, 'totalApprovedTasks', 0, 100000)) &&
         (!('commissionCredited' in data) || data.commissionCredited is bool) &&
+        (!('payoutCredited' in data) || data.payoutCredited is bool) &&
+        (!('payoutAmountCredited' in data) || reqNum(data, 'payoutAmountCredited', 0, 10000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -476,7 +479,7 @@ service cloud.firestore {
         reqStr(data, 'txnCode', 3, 40) &&
         reqStr(data, 'userId', 1, 128) &&
         data.type in [
-          'Affiliate Commission', 'Monthly Salary', 'Weekly Salary Credit',
+          'Link Approval Credit', 'Affiliate Commission', 'Monthly Salary', 'Weekly Salary Credit',
           'Withdrawal', 'Refund', 'Admin Adjustment'
         ] &&
         data.direction in ['credit', 'debit'] &&
@@ -599,7 +602,7 @@ service cloud.firestore {
 
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isBootstrapAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(uid) && isValidAdminRecord(incoming()) && isAdmin() && incoming().createdAt == request.time;
       allow update, delete: if isValidId(uid) && isBootstrapAdmin();
     }
@@ -612,7 +615,7 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create: if isValidId(uid) &&
         isSignedIn() &&
         isValidUser(incoming()) &&
@@ -685,7 +688,7 @@ service cloud.firestore {
 
     match /referral_codes/{code} {
       allow get: if isValidId(code) && isSignedIn();
-      allow list: if isBootstrapAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(code) &&
         isSignedIn() &&
         isValidReferralCode(incoming()) &&
@@ -696,8 +699,8 @@ service cloud.firestore {
     }
 
     match /training_purchases/{purchaseId} {
-      allow get: if isValidId(purchaseId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(purchaseId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(purchaseId) &&
         isSignedIn() &&
         isValidTrainingPurchase(incoming()) &&
@@ -716,8 +719,8 @@ service cloud.firestore {
     }
 
     match /plan_purchases/{purchaseId} {
-      allow get: if isValidId(purchaseId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(purchaseId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(purchaseId) &&
         isSignedIn() &&
         isValidPlanPurchase(incoming()) &&
@@ -763,7 +766,7 @@ service cloud.firestore {
 
     match /global_facebook_pages/{canonicalKey} {
       allow get: if isValidId(canonicalKey) && isSignedIn();
-      allow list: if isBootstrapAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(canonicalKey) &&
         isSignedIn() &&
         isValidGlobalFacebookPage(incoming()) &&
@@ -776,14 +779,16 @@ service cloud.firestore {
     }
 
     match /facebook_pages/{pageId} {
-      allow get: if isValidId(pageId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(pageId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(pageId) &&
         isSignedIn() &&
         isValidFacebookPage(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'Pending Approval' &&
         (!('commissionCredited' in incoming()) || incoming().commissionCredited == false) &&
+        (!('payoutCredited' in incoming()) || incoming().payoutCredited == false) &&
+        !('payoutAmountCredited' in incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         existsAfter(/databases/$(database)/documents/global_facebook_pages/$(incoming().canonicalKey));
@@ -800,7 +805,7 @@ service cloud.firestore {
 
     match /daily_instructions/{instructionId} {
       allow get: if isValidId(instructionId) && isSignedIn();
-      allow list: if isSignedIn() && (resource.data.isActive == true || isBootstrapAdmin());
+      allow list: if isSignedIn() && (resource.data.isActive == true || isAdmin());
       allow create: if isValidId(instructionId) &&
         isValidDailyInstruction(incoming()) &&
         isAdmin() &&
@@ -815,8 +820,8 @@ service cloud.firestore {
     }
 
     match /daily_submissions/{submissionId} {
-      allow get: if isValidId(submissionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(submissionId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(submissionId) &&
         isSignedIn() &&
         isValidDailySubmission(incoming()) &&
@@ -835,8 +840,12 @@ service cloud.firestore {
     }
 
     match /weekly_verifications/{verificationId} {
-      allow get: if isValidId(verificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(verificationId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && verificationId.matches('^' + request.auth.uid + '_.*')) ||
+        (resource != null && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(verificationId) &&
         isSignedIn() &&
         isValidWeeklyVerification(incoming()) &&
@@ -863,8 +872,8 @@ service cloud.firestore {
     }
 
     match /weekly_salaries/{salaryId} {
-      allow get: if isValidId(salaryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(salaryId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(salaryId) &&
         isValidWeeklySalary(incoming()) &&
         isAdmin() &&
@@ -874,9 +883,12 @@ service cloud.firestore {
     }
 
     match /affiliate_referrals/{referralId} {
-      allow get: if isValidId(referralId) && isSignedIn() &&
-        (existing().referrerUid == request.auth.uid || existing().referredUid == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() ||
+      allow get: if isValidId(referralId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && referralId.matches('^.+_' + request.auth.uid + '$')) ||
+        (resource != null && (existing().referrerUid == request.auth.uid || existing().referredUid == request.auth.uid))
+      );
+      allow list: if isAdmin() ||
         (isSignedIn() && (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid));
       allow create: if isValidId(referralId) &&
         isSignedIn() &&
@@ -915,8 +927,8 @@ service cloud.firestore {
     }
 
     match /weekly_commissions/{commissionId} {
-      allow get: if isValidId(commissionId) && isSignedIn() && (existing().referrerUid == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.referrerUid == request.auth.uid);
+      allow get: if isValidId(commissionId) && isSignedIn() && (isAdmin() || (resource != null && existing().referrerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.referrerUid == request.auth.uid);
       allow create: if isValidId(commissionId) &&
         isValidWeeklyCommission(incoming()) &&
         isAdmin() &&
@@ -927,7 +939,7 @@ service cloud.firestore {
 
     match /wallets/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(uid) &&
         isSignedIn() &&
         isValidWallet(incoming()) &&
@@ -967,8 +979,8 @@ service cloud.firestore {
     }
 
     match /wallet_transactions/{txnId} {
-      allow get: if isValidId(txnId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(txnId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(txnId) &&
         isSignedIn() &&
         isValidWalletTransaction(incoming()) &&
@@ -992,7 +1004,7 @@ service cloud.firestore {
 
     match /payment_methods/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isBootstrapAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(uid) &&
         isSignedIn() &&
         isValidPaymentMethod(incoming()) &&
@@ -1009,8 +1021,8 @@ service cloud.firestore {
     }
 
     match /withdrawal_requests/{withdrawalId} {
-      allow get: if isValidId(withdrawalId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(withdrawalId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(withdrawalId) &&
         isSignedIn() &&
         isValidWithdrawalRequest(incoming()) &&
@@ -1029,8 +1041,8 @@ service cloud.firestore {
     }
 
     match /notifications/{notifId} {
-      allow get: if isValidId(notifId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(notifId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(notifId) &&
         isSignedIn() &&
         isValidNotification(incoming()) &&
@@ -1049,8 +1061,8 @@ service cloud.firestore {
     }
 
     match /support_tickets/{ticketId} {
-      allow get: if isValidId(ticketId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(ticketId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(ticketId) &&
         isSignedIn() &&
         isValidSupportTicket(incoming()) &&
@@ -1070,7 +1082,7 @@ service cloud.firestore {
 
     match /admin_activity_logs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
-      allow list: if isBootstrapAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(logId) &&
         isValidAdminActivityLog(incoming()) &&
         isAdmin() &&
@@ -1080,8 +1092,8 @@ service cloud.firestore {
     }
 
     match /page_activity_records/{recordId} {
-      allow get: if isValidId(recordId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(recordId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(recordId) &&
         isValidPageActivityRecord(incoming()) &&
         isAdmin() &&
@@ -1093,11 +1105,10 @@ service cloud.firestore {
 
     match /assigned_name_pool/{nameId} {
       allow get: if isValidId(nameId) && isSignedIn() && (
-        existing().status == 'available' ||
-        existing().assignedToUid == request.auth.uid ||
-        isAdmin()
+        isAdmin() ||
+        (resource != null && (existing().status == 'available' || existing().assignedToUid == request.auth.uid))
       );
-      allow list: if isBootstrapAdmin() || (
+      allow list: if isAdmin() || (
         isSignedIn() && (
           resource.data.status == 'available' ||
           resource.data.assignedToUid == request.auth.uid

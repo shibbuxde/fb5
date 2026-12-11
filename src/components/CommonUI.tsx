@@ -11,7 +11,12 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { compressImageToDataUrl, formatINR, getLinkApprovalBadge } from '../lib/utils';
+import {
+  compressImageToDataUrl,
+  copyTextToClipboard,
+  formatINR,
+  getLinkApprovalBadge,
+} from '../lib/utils';
 import type { AdminSettings, ToastMessage } from '../types';
 
 /**
@@ -340,7 +345,7 @@ export function PaymentQrModal({
   const [copied, setCopied] = useState(false);
 
   const handleCopyUpi = () => {
-    navigator.clipboard.writeText(settings.paymentUpiId || 'facebookearner@upi');
+    void copyTextToClipboard(settings.paymentUpiId || 'facebookearner@upi');
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
@@ -364,9 +369,13 @@ export function PaymentQrModal({
       return;
     }
     setError('');
-    await onSubmit(utrNumber.trim(), receiptUrl);
-    setUtrNumber('');
-    setReceiptUrl('');
+    try {
+      await onSubmit(utrNumber.trim(), receiptUrl);
+      setUtrNumber('');
+      setReceiptUrl('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit payment.');
+    }
   };
 
   return (

@@ -168,6 +168,8 @@ export function WalletAndWithdrawalView({
     }
   };
 
+  const effectiveMinWithdrawal = Math.max(1, Number(settings.minWithdrawalLimit) || 1);
+
   const handleWithdrawalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setWithdrawError('');
@@ -176,9 +178,9 @@ export function WalletAndWithdrawalView({
       setWithdrawError('Please enter a valid withdrawal amount.');
       return;
     }
-    if (amt < settings.minWithdrawalLimit) {
+    if (amt < effectiveMinWithdrawal) {
       setWithdrawError(
-        `Minimum withdrawal limit is ${formatINR(settings.minWithdrawalLimit)}. Amounts below this stay safe in your wallet until next week.`,
+        `Minimum withdrawal limit is ${formatINR(effectiveMinWithdrawal)}. Amounts below this stay safe in your wallet until next week.`,
       );
       return;
     }
@@ -275,7 +277,7 @@ export function WalletAndWithdrawalView({
             <div>
               <h2 className="text-base font-bold text-slate-900">Request Payout Withdrawal</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Minimum withdrawal: {formatINR(settings.minWithdrawalLimit)} · Requested amount is
+                Minimum withdrawal: {formatINR(effectiveMinWithdrawal)} · Requested amount is
                 reserved immediately.
               </p>
             </div>
@@ -299,12 +301,12 @@ export function WalletAndWithdrawalView({
               <input
                 type="number"
                 step="0.01"
-                min={Math.max(1, settings.minWithdrawalLimit)}
+                min={effectiveMinWithdrawal}
                 max={wallet.availableBalance}
                 required
                 value={withdrawAmount}
                 onChange={(e) => setWithdrawAmount(e.target.value)}
-                placeholder={`Min ₹${Math.max(1, settings.minWithdrawalLimit)}`}
+                placeholder={`Min ₹${effectiveMinWithdrawal}`}
                 className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-600"
               />
             </div>
@@ -402,7 +404,7 @@ export function WalletAndWithdrawalView({
               disabled={
                 submittingWithdrawal ||
                 !selectedMethodReady ||
-                wallet.availableBalance < settings.minWithdrawalLimit
+                wallet.availableBalance < effectiveMinWithdrawal
               }
               className="w-full min-h-[46px] py-3 text-sm font-bold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-xl transition-colors"
             >

@@ -117,6 +117,36 @@ function PlatformRouter() {
     );
   }
 
+  // Enforce Admin Account Suspension
+  if (!isAdmin && userProfile.accountStatus === 'suspended') {
+    return (
+      <div className="min-h-screen bg-vibrant-canvas flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white/95 backdrop-blur-md border border-rose-200 rounded-2xl p-8 text-center space-y-4 shadow-xl">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center font-extrabold text-xl">
+            !
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-extrabold text-slate-900">Account Suspended</h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Your account ({userProfile.email}) has been temporarily suspended by Admin. Please
+              contact Support to reactivate your access.
+            </p>
+          </div>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:brightness-110 text-white text-xs font-bold shadow-md transition-all"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    );
+  }
+
   const paymentRequired = isPlanPaymentRequired(settings);
 
   // Simple, Direct User Portal

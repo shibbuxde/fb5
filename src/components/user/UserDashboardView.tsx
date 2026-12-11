@@ -30,6 +30,7 @@ import {
 import {
   canonicalizeFacebookUrl,
   compressImageToDataUrl,
+  copyTextToClipboard,
   DUPLICATE_FB_ERROR_MESSAGE,
   formatINR,
   getLinkApprovalBadge,
@@ -76,18 +77,7 @@ export function UserDashboardView() {
   const [copiedSlotNameKey, setCopiedSlotNameKey] = useState<string | null>(null);
 
   const handleCopySlotName = async (slotKey: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(label);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = label;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
+    await copyTextToClipboard(label);
     setCopiedSlotNameKey(slotKey);
     pushToast('info', 'Copied!', label);
     window.setTimeout(() => {
@@ -128,15 +118,8 @@ export function UserDashboardView() {
     null;
 
   const planAllLinks = useMemo(
-    () =>
-      !paymentRequired
-        ? [...myPages].sort((a, b) => a.slotIndex - b.slotIndex)
-        : activePlan
-          ? myPages
-              .filter((p) => p.planPurchaseId === activePlan.id)
-              .sort((a, b) => a.slotIndex - b.slotIndex)
-          : [],
-    [paymentRequired, activePlan, myPages],
+    () => [...myPages].sort((a, b) => a.slotIndex - b.slotIndex),
+    [myPages],
   );
 
   const pageSectionLinks = useMemo(
@@ -781,7 +764,7 @@ export function UserDashboardView() {
                       whileHover={{ scale: 1.03 }}
                       whileTap={{ scale: 0.96 }}
                       onClick={() => {
-                        navigator.clipboard.writeText(userProfile.assignedPageName || '');
+                        void copyTextToClipboard(userProfile.assignedPageName || '');
                         pushToast(
                           'info',
                           'Copied Assigned Keyword',
